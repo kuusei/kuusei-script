@@ -1,8 +1,8 @@
 {
   "name": "Steam 愿望单区域比价",
   "namespace": "http://tampermonkey.net/",
-  "version": "2026.12.02.120",
-  "updatedAt": "2026-12-02T19:16:10+08:00",
+  "version": "2026.12.02.123",
+  "updatedAt": "2026-12-02T19:48:34+08:00",
   "description": "对比 Steam 愿望单各区现价，显示 ITAD Steam 本区历史最低价",
   "author": "kuusei",
   "icon": "https://store.steampowered.com/favicon.ico",

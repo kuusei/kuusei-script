@@ -32,24 +32,13 @@ const fmtWhen = (iso: string) => {
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const summaryMessages = {
-  "zh-CN": {
-    group: "比价统计",
-    games: "显示游戏", current: "本区总价", regular: "原价总额", history: "史低总价",
-    missingPrice: (count: number) => `${count} 款无价格`,
-    missingHistory: (count: number) => `${count} 款无史低`,
-    itadDisabled: "ITAD 未启用",
-  },
-  "en-US": {
-    group: "Comparison summary",
-    games: "Games shown", current: "Current total", regular: "Regular total", history: "Historical low total",
-    missingPrice: (count: number) => `${count} without a price`,
-    missingHistory: (count: number) => `${count} without a historical low`,
-    itadDisabled: "ITAD is disabled",
-  },
+export const reportSummaryCopy = {
+  group: "比价统计",
+  games: "显示游戏", current: "本区总价", regular: "原价总额", history: "史低总价",
+  missingPrice: (count: number) => `${count} 款无价格`,
+  missingHistory: (count: number) => `${count} 款无史低`,
+  itadDisabled: "ITAD 未启用",
 };
-
-export const reportSummaryCopy = summaryMessages["zh-CN"];
 
 type ReportMetric = {
   kind: "games" | "current" | "regular" | "history";

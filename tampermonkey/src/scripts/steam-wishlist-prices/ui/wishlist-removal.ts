@@ -2,28 +2,16 @@ import { removeWishlistGame } from "../steam/steam-wishlist";
 import { dialogHeader } from "./dialog";
 import type { ReportPayload } from "./report-html";
 
-const messages = {
-  "zh-CN": {
-    title: "移除愿望单游戏",
-    action: "从愿望单移除",
-    question: "确定将这款游戏从 Steam 愿望单移除吗？",
-    cancel: "取消",
-    remove: "移除",
-    removing: "移除中…",
-    failed: "移除失败，请重试",
-  },
-  "en-US": {
-    title: "Remove wishlisted game",
-    action: "Remove from wishlist",
-    question: "Remove this game from your Steam wishlist?",
-    cancel: "Cancel",
-    remove: "Remove",
-    removing: "Removing…",
-    failed: "Couldn't remove the game. Try again.",
-  },
+const copy = {
+  title: "移除愿望单游戏",
+  action: "从愿望单移除",
+  question: "确定将这款游戏从 Steam 愿望单移除吗？",
+  cancel: "取消",
+  remove: "移除",
+  removing: "移除中…",
+  failed: "移除失败，请重试",
 };
 
-const copy = messages["zh-CN"];
 export const wishlistRemoveLabel = copy.action;
 
 export const wishlistRemovalDialogHtml = () => `

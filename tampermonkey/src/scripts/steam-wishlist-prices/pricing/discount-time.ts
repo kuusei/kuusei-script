@@ -1,16 +1,17 @@
 import type { RegionPrice } from "./price-rows";
 
-export const discountTimeMessages = {
-  "zh-CN": { discountEndsAt: "折扣截止", timeZone: "北京时间", sort: "折扣截止", ascending: "早→晚", descending: "晚→早" },
-  "en-US": { discountEndsAt: "Sale ends", timeZone: "UTC+8", sort: "Sale end date", ascending: "Earliest first", descending: "Latest first" },
+export const discountTimeCopy = {
+  label: "折扣截止",
+  timeZone: "北京时间",
+  ascending: "早→晚",
+  descending: "晚→早",
 };
 
-export const formatDiscountEnd = (endsAt: number | null, locale: keyof typeof discountTimeMessages = "zh-CN") => {
+export const formatDiscountEnd = (endsAt: number | null) => {
   if (endsAt === null || !Number.isFinite(endsAt) || endsAt <= 0) return null;
   const date = new Date(endsAt);
   if (Number.isNaN(date.getTime())) return null;
-  const text = discountTimeMessages[locale];
-  const when = date.toLocaleString(locale, {
+  const when = date.toLocaleString("zh-CN", {
     timeZone: "Asia/Shanghai",
     year: "numeric",
     month: "2-digit",
@@ -19,7 +20,7 @@ export const formatDiscountEnd = (endsAt: number | null, locale: keyof typeof di
     minute: "2-digit",
     hourCycle: "h23",
   });
-  return { label: text.discountEndsAt, when, timeZone: text.timeZone };
+  return { label: discountTimeCopy.label, when, timeZone: discountTimeCopy.timeZone };
 };
 
 export const gameDiscountEnd = (prices: Record<string, RegionPrice>, home: string) => {

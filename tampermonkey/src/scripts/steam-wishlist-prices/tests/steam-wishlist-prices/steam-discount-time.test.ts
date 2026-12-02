@@ -378,7 +378,6 @@ test("price rows and cards display the confirmed Beijing date and hide absent da
   });
   const discountEnd = formatDiscountEnd(rows[0].prices.CN.discountEndsAt);
   assert.deepEqual(discountEnd, { label: "折扣截止", when: "2026/09/22 01:00", timeZone: "北京时间" });
-  assert.equal(formatDiscountEnd(endsAt * 1000, "en-US")?.label, "Sale ends");
   assert.equal(formatDiscountEnd(null), null);
   assert.equal(formatDiscountEnd(NaN), null);
   const card: SteamGameCard = {

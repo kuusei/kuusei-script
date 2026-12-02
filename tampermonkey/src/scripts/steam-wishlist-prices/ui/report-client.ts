@@ -1,5 +1,5 @@
 import { COUNTRIES, FX_CHEAP_BAND, GIFT_BAND_LOOSE, GIFT_BAND_STRICT } from "../config";
-import { discountTimeMessages, formatDiscountEnd, gameDiscountEnd } from "../pricing/discount-time";
+import { discountTimeCopy, formatDiscountEnd, gameDiscountEnd } from "../pricing/discount-time";
 import { renderReportMetrics, reportSummaryCopy, type ReportPayload } from "./report-html";
 import { compareRegionLimit, loadRegionSetup, saveRegionSetup } from "./region-settings";
 import { steamListHtml } from "./steam-list";
@@ -214,8 +214,7 @@ export const mountReport = (
   };
   const dirLabel = () => {
     if (state.sort === "discountEndsAt") {
-      const text = discountTimeMessages["zh-CN"];
-      return state.dir === "asc" ? text.ascending : text.descending;
+      return state.dir === "asc" ? discountTimeCopy.ascending : discountTimeCopy.descending;
     }
     if (state.sort === "title") return state.dir === "asc" ? "A→Z" : "Z→A";
     if (state.sort === "releasedAt") return state.dir === "desc" ? "新→旧" : "旧→新";
@@ -234,7 +233,7 @@ export const mountReport = (
       { key: "discount", label: "折扣" },
       { key: "title", label: "标题" },
       { key: "releasedAt", label: "发售日" },
-      { key: "discountEndsAt", label: discountTimeMessages["zh-CN"].sort },
+      { key: "discountEndsAt", label: discountTimeCopy.label },
     ];
     const regions = visibleCountries().map((country) => ({
       key: country.code,

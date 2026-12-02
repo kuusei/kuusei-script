@@ -3,62 +3,33 @@ import { importWishlistGames } from "../steam/steam-wishlist";
 import { dialogHeader } from "./dialog";
 import type { ReportPayload } from "./report-html";
 
-const promptExample = ["```", ...[17410, 220, 620].map(steamAppUrl), "```"].join("\n");
+const promptExample = [17410, 220, 620].map(steamAppUrl).join("\n\n");
 
-const messages = {
-  "zh-CN": {
-    importEntry: "导入",
-    exportEntry: "导出",
-    exportDialog: "导出愿望单",
-    importTitle: "导入到我的愿望单",
-    importAction: "导入愿望单",
-    aiPrompt: "AI 提示词",
-    copyPrompt: "复制提示词",
-    prompt: `根据我提供的游戏名称、文字清单、已有链接或截图，整理 Steam 商店游戏链接。
+export const wishlistTransferCopy = {
+  importEntry: "导入",
+  exportEntry: "导出",
+  exportDialog: "导出愿望单",
+  importTitle: "导入到我的愿望单",
+  importAction: "导入愿望单",
+  aiPrompt: "AI 提示词",
+  copyPrompt: "复制提示词",
+  prompt: `根据我提供的游戏名称、文字清单、已有链接或截图，整理 Steam 商店游戏链接。
 请核对游戏名称和版本，先确认每个 App ID 对应正确的 Steam 商店页面。不确定的游戏直接跳过，不要猜测或编造链接。对相同的 App ID 去重，保留首次出现的顺序。
-回复只包含一个纯文本代码块。每行放一个完整的 https://store.steampowered.com/app/<AppID> 链接，链接之间插入实际换行。
+回复只包含纯文本链接。每个完整的 https://store.steampowered.com/app/<AppID> 链接独占一行，相邻链接之间留一个空行。回复直接从第一条链接开始，到最后一条链接结束。
 
 下面三条链接仅用于演示输出格式：
 ${promptExample}`,
-    exportTitle: "导出愿望单链接",
-    copyLinks: "复制链接",
-    copied: "已复制",
-    copyFallback: "已选中文本，可手动复制。",
-    noLinks: "请粘贴至少一条 Steam 商店链接。",
-    invalidLines: (lines: string) => `无法识别第 ${lines} 行。`,
-    progress: (done: number, total: number) => `正在导入 ${done} / ${total}…`,
-    result: (added: number, skipped: number, failed: number) => `已导入 ${added} 款，已在愿望单 ${skipped} 款，失败 ${failed} 款。`,
-    close: "关闭",
-    done: "完成并刷新",
-  },
-  "en-US": {
-    importEntry: "Import",
-    exportEntry: "Export",
-    exportDialog: "Export wishlist",
-    importTitle: "Import into my wishlist",
-    importAction: "Import to wishlist",
-    aiPrompt: "AI prompt",
-    copyPrompt: "Copy prompt",
-    prompt: `Turn the game names, text list, existing links, or screenshots I provide into Steam store links.
-Verify each game's title and edition and confirm that its App ID points to the correct Steam store page. Skip uncertain matches and never invent links. Deduplicate by App ID and keep the original order.
-Reply with a single plain-text code block. Put one complete https://store.steampowered.com/app/<AppID> URL on each line, with a real line break between URLs.
-
-These three links illustrate the output format:
-${promptExample}`,
-    exportTitle: "Export wishlist links",
-    copyLinks: "Copy links",
-    copied: "Copied",
-    copyFallback: "Text selected. You can copy it manually.",
-    noLinks: "Paste at least one Steam store link.",
-    invalidLines: (lines: string) => `Invalid links on lines ${lines}.`,
-    progress: (done: number, total: number) => `Importing ${done} / ${total}…`,
-    result: (added: number, skipped: number, failed: number) => `Imported ${added}, already on wishlist ${skipped}, failed ${failed}.`,
-    close: "Close",
-    done: "Done and refresh",
-  },
+  exportTitle: "导出愿望单链接",
+  copyLinks: "复制链接",
+  copyFallback: "已选中文本，可手动复制。",
+  noLinks: "请粘贴至少一条 Steam 商店链接。",
+  invalidLines: (lines: string) => `无法识别第 ${lines} 行。`,
+  progress: (done: number, total: number) => `正在导入 ${done} / ${total}…`,
+  result: (added: number, skipped: number, failed: number) => `已导入 ${added} 款，已在愿望单 ${skipped} 款，失败 ${failed} 款。`,
+  close: "关闭",
+  done: "完成并刷新",
 };
 
-export const wishlistTransferCopy = messages["zh-CN"];
 const copy = wishlistTransferCopy;
 
 export const openWishlistTransfer = (
@@ -115,7 +86,7 @@ export const openWishlistTransfer = (
       const status = get("#wl-transfer-copy-status");
       try {
         await navigator.clipboard.writeText(textarea.value);
-        status.textContent = copy.copied;
+        status.textContent = "";
       } catch {
         textarea.focus();
         textarea.select();
