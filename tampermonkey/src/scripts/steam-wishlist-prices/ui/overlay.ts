@@ -1,6 +1,7 @@
 import reportCss from "./report.generated.css";
 
-import { mountReport } from "./report-client";
+import { mountReport, type ReportHandlers } from "./report-client";
+import { closeIcon } from "./icons";
 import type { ReportPayload } from "./report-html";
 import { renderReportShell } from "./report-html";
 import { saveItadApiKey } from "../pricing/itad-prices";
@@ -13,7 +14,6 @@ import {
 } from "./region-settings";
 
 const HOST_ID = "wl-prices-overlay";
-const closeIcon = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>`;
 
 export const closeReportOverlay = () => {
   document.getElementById(HOST_ID)?.remove();
@@ -29,8 +29,8 @@ const attachOverlay = (mode: "page" | "dialog") => {
   style.textContent = reportCss;
   const overlay = document.createElement("div");
   if (mode === "dialog") {
-    overlay.className = "wl-overlay fixed inset-0 z-[2147483646] flex items-center justify-center p-4";
-    overlay.innerHTML = `<div class="wl-app wl-dialog overflow-auto rounded-xl"></div>`;
+    overlay.className = "wl-overlay wl-dialog-backdrop z-[2147483646]";
+    overlay.innerHTML = `<div class="wl-app wl-dialog" role="dialog" aria-modal="true" aria-labelledby="setup-title"></div>`;
   } else {
     overlay.className = "wl-overlay fixed inset-0 z-[2147483646] flex flex-col p-3";
     overlay.innerHTML = `<div class="wl-chrome"><button type="button" class="wl-close" aria-label="关闭">${closeIcon}</button></div><div class="wl-app min-h-0 flex-1 overflow-hidden rounded-xl bg-paper shadow-xl"></div>`;
@@ -47,7 +47,7 @@ const attachOverlay = (mode: "page" | "dialog") => {
 
 export const openReportOverlay = (
   payload: ReportPayload,
-  handlers?: { onRefetch?: () => void; onSetup?: () => void },
+  handlers?: ReportHandlers,
 ) => {
   const { app, closeBtn } = attachOverlay("page");
   closeBtn?.addEventListener("click", closeReportOverlay);
@@ -69,7 +69,7 @@ export const openRegionSetup = (initial: RegionSetup | null, wishlistCount: numb
       if (event.target === overlay) finish(null);
     });
     app.innerHTML = renderSetupShell(initial);
-    app.querySelector("#setup-close")?.addEventListener("click", () => finish(null));
+    app.querySelector("[data-dialog-close]")?.addEventListener("click", () => finish(null));
     mountSetup(app, initial, (setup) => {
       saveItadApiKey(setup.itadKey);
       saveTagsEnabled(setup.tagsEnabled);

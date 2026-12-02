@@ -101,11 +101,11 @@ test("setup keeps the selection controls without the wishlist-count description"
   assert.doesNotMatch(html, /仅账户区|setup-all/);
   assert.match(html, /aria-live="polite"/);
   assert.doesNotMatch(html, /建议少于 8 个|>全选</);
-  assert.match(html, /id="setup-close"[^>]*aria-label="关闭"[\s\S]*?<svg/);
+  assert.match(html, /data-dialog-close[^>]*aria-label="关闭"[\s\S]*?<svg/);
   assert.match(html, /历史低价数据 Key/);
   assert.match(html, /ITAD 注册应用<\/a>后复制。留空则不查询史低<\/p>/);
   assert.doesNotMatch(html, /油猴脚本存储|关闭后不请求标签/);
-  assert.match(html, /开启后读取 Steam 标签，可筛选和编辑。<\/p>/);
+  assert.match(html, />愿望单标签<\/span>/);
   assert.match(html, /id="setup-itad-key"/);
   assert.match(html, /id="setup-tags"[^>]*checked/);
 });

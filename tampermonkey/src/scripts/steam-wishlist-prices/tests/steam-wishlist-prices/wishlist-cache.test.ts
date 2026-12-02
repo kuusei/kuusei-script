@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cacheSet, wishlistCacheKey } from "../../cache/cache";
-import { parseWishlistCount, readWishlistPageCount, wishlistAttemptKey, wishlistCacheState } from "../../cache/wishlist-cache";
-import { loadSteamWishlist } from "../../steam/steam-wishlist";
+import { parseWishlistCount, readWishlistPageCount, wishlistCacheState } from "../../cache/wishlist-cache";
 
 test("page count accepts complete count labels and rejects unrelated content", () => {
   assert.equal(parseWishlistCount("210 个项目"), 210);
@@ -15,7 +14,7 @@ test("page count accepts complete count labels and rejects unrelated content", (
   assert.equal(readWishlistPageCount(root(["210 个项目", "5 个项目"])), null);
 });
 
-test("count changes respect the five-minute boundary, hourly expiry, and failed attempts", async () => {
+test("count changes and region switches refresh immediately while unchanged lists keep the hourly cache", () => {
   const storage = new Map<string, any>();
   Object.assign(globalThis, {
     GM_getValue: (key: string, fallback: unknown) => storage.get(key) ?? fallback,
@@ -27,21 +26,14 @@ test("count changes respect the five-minute boundary, hourly expiry, and failed 
     const key = wishlistCacheKey("1", "CN");
     cacheSet(key, [{ appid: 1 }]);
     const entry = storage.get(key);
-    entry.timestamp = Date.now() - 299999;
-    assert.equal(wishlistCacheState("1", "CN", 2).refresh, false);
-    entry.timestamp = Date.now() - 300000;
+    cacheSet("wl-list-attempt:1", true);
     assert.equal(wishlistCacheState("1", "CN", 2).refresh, true);
+    assert.equal(wishlistCacheState("1", "JP", 1).refresh, true);
     assert.equal(wishlistCacheState("1", "CN", 1).refresh, false);
+    assert.equal(wishlistCacheState("1", "CN", 1, "76561199423692922").refresh, true);
     assert.equal(wishlistCacheState("1", "CN", null).refresh, false);
     entry.timestamp = Date.now() - 3600001;
     assert.equal(wishlistCacheState("1", "CN", 1).refresh, true);
-    cacheSet(wishlistAttemptKey("1"), true);
-    assert.equal(wishlistCacheState("1", "CN", 2).refresh, false);
-    assert.equal(wishlistCacheState("1", "JP", 2).refresh, false);
-    assert.equal((await loadSteamWishlist("1", "CN", 2)).refreshed, false);
-    await assert.rejects(loadSteamWishlist("1", "JP", 2), /5 分钟/);
-    storage.get(wishlistAttemptKey("1")).timestamp = Date.now() - 300000;
-    assert.equal(wishlistCacheState("1", "CN", 2).refresh, true);
   } finally {
     Date.now = realNow;
   }

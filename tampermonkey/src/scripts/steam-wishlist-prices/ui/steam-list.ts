@@ -1,4 +1,7 @@
 import type { formatDiscountEnd } from "../pricing/discount-time";
+import { steamAppUrl } from "../steam/wishlist-links";
+import { closeIcon } from "./icons";
+import { wishlistRemoveLabel } from "./wishlist-removal";
 import { tagEscape } from "./wishlist-tags";
 
 export type SteamPriceChip = {
@@ -27,6 +30,7 @@ export type SteamGameCard = {
   history?: { label: string; price: string; date: string };
   tags?: { id: string; name: string }[];
   editTags?: boolean;
+  removeGame?: boolean;
 };
 
 const escapeHtml = (value: string) =>
@@ -52,7 +56,7 @@ export const steamListHtml = (cards: SteamGameCard[]) => {
   }
   return cards
     .map((card) => {
-      const href = `https://store.steampowered.com/app/${card.appid}`;
+      const href = steamAppUrl(card.appid);
       const end = card.discountEnd
         ? `<span class="wl-row-discount-end">${escapeHtml(card.discountEnd.label)} <span class="wl-row-discount-time">${escapeHtml(card.discountEnd.when)}</span></span>`
         : "";
@@ -66,8 +70,11 @@ export const steamListHtml = (cards: SteamGameCard[]) => {
         ? `<img alt="" crossorigin="anonymous" loading="lazy" src="${escapeHtml(card.capsule)}" />`
         : "";
       const released = card.released ? `<span class="wl-release-date">${escapeHtml(card.released)}</span>` : "";
+      const remove = card.removeGame
+        ? `<button type="button" class="wl-wishlist-remove" data-wishlist-remove-appid="${card.appid}" aria-label="${wishlistRemoveLabel} ${tagEscape(card.title)}" title="${wishlistRemoveLabel}">${closeIcon}</button>`
+        : "";
       const tags = card.tags?.length || card.editTags ? `<div class="wl-row-tags">${(card.tags ?? []).map((tag) => `<button type="button" class="wl-game-tag" data-game-tag="${tagEscape(tag.id)}">${tagEscape(tag.name)}</button>`).join("")}${card.editTags ? `<button type="button" class="wl-tag-edit" data-edit-tags="${card.appid}">＋ 编辑标签</button>` : ""}</div>` : "";
-      return `<article class="wl-row"><a class="wl-cap" href="${href}" target="_blank" rel="noreferrer">${cap}</a><div class="wl-row-body"><div class="wl-row-heading"><a class="wl-title" href="${href}" target="_blank" rel="noreferrer">${escapeHtml(card.title)}</a>${released}</div>${tags}${body}</div></article>`;
+      return `<article class="wl-row"><a class="wl-cap" href="${href}" target="_blank" rel="noreferrer">${cap}</a><div class="wl-row-body"><div class="wl-row-heading"><a class="wl-title" href="${href}" target="_blank" rel="noreferrer">${escapeHtml(card.title)}</a>${remove}${released}</div>${tags}${body}</div></article>`;
     })
     .join("");
 };

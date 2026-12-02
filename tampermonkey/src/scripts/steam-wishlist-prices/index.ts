@@ -6,11 +6,10 @@ import { closeReportOverlay, openRegionSetup, openReportOverlay } from "./ui/ove
 import { loadItadApiKey, loadItadSteamLows } from "./pricing/itad-prices";
 import { buildGameRows } from "./pricing/price-rows";
 import { countriesForSetup, legacyRegionSetup, loadRegionSetup, loadTagsEnabled, needsGuideSetup, needsRegionSetup } from "./ui/region-settings";
-import { createRequestMeter, setRequestHook } from "./requests/request-meter";
-import { resolveSteamId } from "./steam/steam-id";
+import { createRequestMeter, logWishlist, setRequestHook } from "./requests/request-meter";
+import { loggedInSteamId, resolveSteamId } from "./steam/steam-id";
 import { estimateCountryFillRequests, loadSteamCountryPrices } from "./pricing/steam-prices";
 import { loadSteamPersona } from "./steam/steam-profile";
-import { peekWebApiToken, readWebApiToken } from "./steam/steam-http";
 import { fetchWishlistAppIds, loadSteamWishlist } from "./steam/steam-wishlist";
 import { readWishlistPageCount } from "./cache/wishlist-cache";
 import type { ReportPayload } from "./ui/report-html";
@@ -107,8 +106,10 @@ const ensureLaunchButton = () => {
   placeButton(host, button);
 };
 
-const runReport = async (forceSetup = false) => {
-  let wishlistCount = readWishlistPageCount();
+const runReport = async (forceSetup = false, importedWishlistCount?: number) => {
+  let wishlistCount = importedWishlistCount ?? readWishlistPageCount();
+  const shareToken = new URL(location.href).searchParams.get("share_token") || "";
+  logWishlist("开始比价", { pageCount: wishlistCount, shared: Boolean(shareToken) });
   closeReportOverlay();
   const hud = new HudCard("愿望单比价", "检查愿望单数量…");
   const meter = createRequestMeter((done, total) => hud.setRequestCount(done, total));
@@ -117,8 +118,8 @@ const runReport = async (forceSetup = false) => {
     let steamId: string | undefined;
     let knownAppids: number[] | undefined;
     if (wishlistCount === null) {
-      steamId = await resolveSteamId();
-      knownAppids = await fetchWishlistAppIds(steamId, await readWebApiToken());
+      steamId = resolveSteamId();
+      knownAppids = await fetchWishlistAppIds(steamId, shareToken);
       wishlistCount = knownAppids.length;
     }
     const saved = loadRegionSetup();
@@ -127,12 +128,12 @@ const runReport = async (forceSetup = false) => {
     if (!setup) { hud.dismiss(0); return; }
     const countries = countriesForSetup(setup);
     hud.update("解析 Steam ID…");
-    steamId ??= await resolveSteamId();
-    meter.setTotal(meter.done + estimateOpeningRequests(steamId, setup.home, wishlistCount, !!knownAppids));
+    steamId ??= resolveSteamId();
+    meter.setTotal(meter.done + estimateOpeningRequests(steamId, setup.home, wishlistCount, !!knownAppids, Boolean(shareToken)));
     hud.update("读取资料和愿望单…");
     const steamName = loadSteamPersona(steamId);
     const countryCodes = countries.map((country) => country.code);
-    const wishlist = await loadSteamWishlist(steamId, setup.home, wishlistCount, countryCodes, knownAppids);
+    const wishlist = await loadSteamWishlist(steamId, setup.home, wishlistCount, countryCodes, knownAppids, shareToken);
     const games = wishlist.games;
     const priceAppids = games
       .filter((game) => !game.delisted && !game.comingSoon && !game.free)
@@ -142,12 +143,12 @@ const runReport = async (forceSetup = false) => {
       refreshed: wishlist.refreshed,
       addedAppids: wishlist.addedAppids,
       countryItems: wishlist.countryItems,
+      shareToken,
     };
     const fillRequests = estimateCountryFillRequests(
       countryCodes,
       priceAppids,
       priceOptions,
-      peekWebApiToken(),
       games.length,
     );
     meter.setTotal(meter.done + fillRequests + (fxRequestPending() ? 1 : 0));
@@ -177,7 +178,7 @@ const runReport = async (forceSetup = false) => {
     const rates = await loadUsdRates();
     const rows = buildGameRows(games, deals, countries, rates, itad.lows, itad.deals);
     const tagsEnabled = loadTagsEnabled();
-    const tagShareToken = tagsEnabled ? new URL(location.href).searchParams.get("share_token") || "" : "";
+    const tagShareToken = tagsEnabled ? shareToken : "";
     if (tagsEnabled) hud.update("读取愿望单标签…");
     const tags = tagsEnabled ? await loadWishlistTags(steamId, setup.home, tagShareToken, wishlist.tagIds) : undefined;
     const payload: ReportPayload = {
@@ -191,17 +192,23 @@ const runReport = async (forceSetup = false) => {
       rows,
       tags,
       tagShareToken,
+      canEditWishlist: !shareToken && loggedInSteamId() === steamId,
       itad: { enabled: itad.enabled, home: itad.home, warning: itad.warning },
     };
     const showReport = () => openReportOverlay(payload, {
       onRefetch: () => void runReport(false),
       onSetup: () => void configureSetup(payload.wishlistCount ?? rows.length, showReport),
+      onWishlistImported: (count) => void runReport(false, count),
     });
     showReport();
+    logWishlist("比价数据", { games: rows.length, regions: countryCodes, wishlistCache: !wishlist.refreshed,
+      prices: Object.fromEntries([...deals].map(([country, offers]) => [country, offers.size])),
+      tagsEnabled, tagCount: tags?.categories.length, requests: meter.done });
     hud.update(`${steamName} · ${rows.length} 款`, "完成", "success");
     hud.dismiss(1600);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    logWishlist("比价失败", { reason: message });
     hud.update(message, "失败", "error");
     hud.dismiss(5000);
   } finally {
@@ -215,6 +222,7 @@ const configureSetup = async (wishlistCount: number, onCancel?: () => void) => {
 };
 
 whenDocumentReady(() => {
+  logWishlist("脚本已加载");
   injectStyle("wl-prices-launch-style", BUTTON_STYLE);
   startPolling(ensureLaunchButton, 800);
   GM_registerMenuCommand("打开区域比价", () => {

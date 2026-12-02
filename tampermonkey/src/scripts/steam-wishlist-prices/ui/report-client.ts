@@ -1,9 +1,11 @@
 import { COUNTRIES, FX_CHEAP_BAND, GIFT_BAND_LOOSE, GIFT_BAND_STRICT } from "../config";
 import { discountTimeMessages, formatDiscountEnd, gameDiscountEnd } from "../pricing/discount-time";
-import type { ReportPayload } from "./report-html";
+import { renderReportMetrics, reportSummaryCopy, type ReportPayload } from "./report-html";
 import { compareRegionLimit, loadRegionSetup, saveRegionSetup } from "./region-settings";
 import { steamListHtml } from "./steam-list";
 import { mountWishlistTagControls } from "./wishlist-tags";
+import { mountWishlistRemoval } from "./wishlist-removal";
+import { openWishlistTransfer } from "./wishlist-transfer";
 import { openScreenshotExport } from "./screenshot-export";
 
 type PriceFilter = "sale" | "historyLow" | "newLow";
@@ -23,10 +25,16 @@ type ReportState = {
   home: string;
 };
 
+export type ReportHandlers = {
+  onRefetch?: () => void;
+  onSetup?: () => void;
+  onWishlistImported?: (wishlistCount: number) => void;
+};
+
 export const mountReport = (
   root: ParentNode,
   payload: ReportPayload,
-  handlers?: { onRefetch?: () => void; onSetup?: () => void },
+  handlers?: ReportHandlers,
 ) => {
   const codes = payload.countries.map((country) => country.code);
   const allCodes = COUNTRIES.map((country) => country.code);
@@ -350,20 +358,33 @@ export const mountReport = (
     syncGiftMode();
     render();
   };
+  let screenshotSummary = "";
   const render = () => {
     const countries = visibleCountries();
     const rows = sorted(filtered());
     const tagNames = new Map(payload.tags?.categories.map((tag) => [tag.id, tag]));
-    const homePrices = rows.filter((row) => !row.free).map((row) => row.prices[state.home]);
-    const totalText = (values: (number | null | undefined)[]) => {
+    const pricedRows = rows.filter((row) => !row.free);
+    const homePrices = pricedRows.map((row) => row.prices[state.home]);
+    const total = (values: (number | null | undefined)[], missingLabel = reportSummaryCopy.missingPrice) => {
       const prices = values.filter((price): price is number => price != null && Number.isFinite(price));
       const missing = values.length - prices.length;
-      if (missing > 0 && prices.length === 0) return "—";
-      return `¥${fmt(prices.reduce((sum, price) => sum + price, 0))}${missing > 0 ? `（${missing} 款无价格）` : ""}`;
+      return {
+        value: missing > 0 && prices.length === 0 ? "—" : `¥${fmt(prices.reduce((sum, price) => sum + price, 0))}`,
+        detail: missing > 0 ? missingLabel(missing) : undefined,
+      };
     };
-    const currentTotal = totalText(homePrices.map((price) => price?.cny));
-    const regularTotal = totalText(homePrices.map((price) => price?.regularCny ?? (price?.cut === 0 ? price.cny : null)));
-    el("count").textContent = `显示 ${rows.length} / ${payload.rows.length} · 本区总价 ${currentTotal} · 原价 ${regularTotal}`;
+    const history = payload.itad?.enabled
+      ? total(pricedRows.map(row => !noDeal(row) && row.historyLow?.country === state.home ? row.historyLow.cny : null),
+        reportSummaryCopy.missingHistory)
+      : { value: "—", detail: reportSummaryCopy.itadDisabled };
+    const metrics = renderReportMetrics([
+      { kind: "games", value: String(rows.length), suffix: `/ ${payload.rows.length}` },
+      { kind: "current", ...total(homePrices.map(price => price?.cny)) },
+      { kind: "regular", ...total(homePrices.map(price => price?.regularCny ?? (price?.cut === 0 ? price.cny : null))) },
+      { kind: "history", ...history },
+    ]);
+    el("report-metrics").innerHTML = metrics.html;
+    screenshotSummary = metrics.text;
     syncSortMenu();
     el("list").innerHTML = steamListHtml(
       rows.map((row) => {
@@ -375,6 +396,7 @@ export const mountReport = (
           tags: payload.tags?.items[row.appid]?.map((id) => tagNames.get(id))
             .filter((tag): tag is { id: string; name: string } => !!tag),
           editTags: payload.tags?.editable && payload.tags.items[row.appid] !== undefined,
+          removeGame: payload.canEditWishlist,
           capsule: row.capsule,
           released: row.releasedAt == null ? "" : ymd(row.releasedAt),
           status,
@@ -428,11 +450,19 @@ export const mountReport = (
     syncCheapMenu();
   };
 
+  if (payload.canEditWishlist) mountWishlistRemoval(root, payload, render);
   (el("q") as HTMLInputElement).addEventListener("input", (event) => {
     state.q = (event.target as HTMLInputElement).value;
     render();
   });
   el("setup-open").addEventListener("click", () => handlers?.onSetup?.());
+  for (const mode of ["import", "export"] as const) {
+    const trigger = root.querySelector<HTMLElement>(`#wishlist-${mode}-open`);
+    trigger?.addEventListener("click", () => {
+      closeMenus();
+      openWishlistTransfer(trigger, payload, mode, handlers?.onWishlistImported);
+    });
+  }
   el("screenshot-open").addEventListener("click", () => {
     closeMenus();
     openScreenshotExport(root as HTMLElement, {
@@ -441,7 +471,7 @@ export const mountReport = (
       home: labelOf(state.home),
       countries: visibleCountries().map((country) => country.label),
       generatedAt: `生成于 ${new Date(payload.generatedAt).toLocaleString("zh-CN", { hour12: false, timeZone: "Asia/Shanghai" })}`,
-      summary: el("count").textContent || "",
+      summary: screenshotSummary,
       listHtml: el("list").innerHTML,
     }, el("screenshot-open"));
   });

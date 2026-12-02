@@ -1,5 +1,6 @@
 import { loadValue, saveValue } from "@/shared";
-import { noteRequest } from "../requests/request-meter";
+import { logWishlist, noteRequest } from "../requests/request-meter";
+import { queueApiRequest } from "../requests/request-queue";
 import type { SteamDeal } from "./steam-prices";
 
 const API = "https://api.isthereanydeal.com";
@@ -96,7 +97,10 @@ class ItadError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-const apiPost = async (path: string, body: string[], apiKey: string): Promise<unknown> => {
+const apiPost = (path: string, body: string[], apiKey: string): Promise<unknown> =>
+  queueApiRequest(`${API}${path}`, () => sendItadPost(path, body, apiKey));
+
+const sendItadPost = async (path: string, body: string[], apiKey: string): Promise<unknown> => {
   noteRequest();
   const options = {
     method: "POST" as const,
@@ -105,6 +109,8 @@ const apiPost = async (path: string, body: string[], apiKey: string): Promise<un
     data: JSON.stringify(body),
   };
   let response: { status: number; responseText: string };
+  const details = { method: `POST ${path.split("?")[0]}`, records: body.length };
+  logWishlist("ITAD 请求", details);
   try {
     if (typeof GM_xmlhttpRequest === "function") {
       response = await new Promise((resolve, reject) => {
@@ -126,9 +132,11 @@ const apiPost = async (path: string, body: string[], apiKey: string): Promise<un
       response = { status: res.status, responseText: await res.text() };
     }
   } catch {
+    logWishlist("ITAD 请求失败", details);
     throw new ItadError(0, "ITAD 请求失败或超时");
   }
   if (response.status < 200 || response.status >= 300) {
+    logWishlist("ITAD 请求失败", { ...details, http: response.status });
     const message = response.status === 401 || response.status === 403
       ? "ITAD API Key 无效或无权访问，请检查设置"
       : response.status === 429
@@ -137,8 +145,12 @@ const apiPost = async (path: string, body: string[], apiKey: string): Promise<un
     throw new ItadError(response.status, message);
   }
   try {
-    return JSON.parse(response.responseText) as unknown;
+    const data: unknown = JSON.parse(response.responseText);
+    logWishlist("ITAD 响应数据", { method: details.method, http: response.status,
+      records: data && typeof data === "object" ? Object.keys(data).length : 0 });
+    return data;
   } catch {
+    logWishlist("ITAD 响应解析失败", { ...details, http: response.status });
     throw new ItadError(0, "ITAD 返回的数据格式异常");
   }
 };

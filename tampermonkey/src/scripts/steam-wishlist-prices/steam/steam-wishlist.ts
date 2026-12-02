@@ -1,13 +1,15 @@
 import { cacheSet, wishlistCacheKey } from "../cache/cache";
-import { wishlistAttemptKey, wishlistCacheMessages, wishlistCacheState } from "../cache/wishlist-cache";
+import { expireCachedWishlist, removeCachedWishlistGame, wishlistCacheState } from "../cache/wishlist-cache";
+import { logWishlist } from "../requests/request-meter";
 import {
   fillWishlistStoreItems,
-  readWebApiToken,
-  steamGetJson,
-  withSteamAuth,
+  steamRequest,
   type SteamStoreAssets,
   type SteamStoreItem,
 } from "./steam-http";
+import { loggedInSteamId, wishlistPageCountry } from "./steam-id";
+import { isSteamAppId } from "./wishlist-links";
+import { removeCachedWishlistGameTags } from "./wishlist-tags";
 
 const ASSET_CDN = "https://shared.akamai.steamstatic.com/store_item_assets/";
 const CATALOG_REQUEST = {
@@ -81,18 +83,76 @@ const catalogFromStoreItem = (appid: number, item: SteamStoreItem): CatalogItem 
   };
 };
 
-export const fetchWishlistAppIds = async (steamId: string, token: string) => {
-  const data = await steamGetJson<{
-    response?: { items?: Array<{ appid?: number }> };
-  }>(
-    withSteamAuth(`https://api.steampowered.com/IWishlistService/GetWishlist/v1/?steamid=${steamId}`, token),
-    "Steam wishlist",
-  );
-  const appids = parseAppIds(data.response?.items);
-  if (appids.length === 0) {
-    throw new Error("愿望单为空或未公开");
+const fetchWishlistIds = async (steamId: string) => {
+  const data = await steamRequest<{ items?: { appid?: number }[] }>("Wishlist/GetWishlist",
+    { steamid: steamId }, { session: Boolean(loggedInSteamId()) });
+  return parseAppIds(data.items);
+};
+
+export const fetchWishlistAppIds = async (steamId: string, shareToken = "") => {
+  if (shareToken) {
+    const { appids } = await fillWishlistStoreItems(steamId, wishlistPageCountry(), {}, undefined, 0, shareToken);
+    return appids;
   }
+  const appids = await fetchWishlistIds(steamId);
+  if (appids.length === 0 && loggedInSteamId() !== steamId) throw new Error("愿望单为空或未公开");
   return appids;
+};
+
+export const importWishlistGames = async (steamId: string, appids: number[], progress: (done: number) => void) => {
+  const requireOwner = () => {
+    if (loggedInSteamId() !== steamId) throw new Error("只能导入到当前登录账号的愿望单");
+  };
+  requireOwner();
+  const requested = [...new Set(appids)];
+  if (!requested.every(isSteamAppId)) throw new Error("Steam 游戏 ID 无效");
+
+  const existing = new Set(await fetchWishlistIds(steamId));
+  const added: number[] = [];
+  const failed: { appid: number; reason: string }[] = [];
+  let skipped = 0;
+  let wishlistCount = existing.size;
+  for (const [index, appid] of requested.entries()) {
+    if (existing.has(appid)) {
+      skipped += 1;
+    } else {
+      try {
+        requireOwner();
+        const result = await steamRequest<{ wishlist_count?: number }>("Wishlist/AddToWishlist", { appid }, {
+          session: true, details: { appid },
+        });
+        wishlistCount = result.wishlist_count ?? wishlistCount + 1;
+        added.push(appid);
+      } catch (error) {
+        failed.push({ appid, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    progress(index + 1);
+  }
+  if (added.length) {
+    try {
+      expireCachedWishlist(steamId);
+    } catch {
+      logWishlist("愿望单缓存更新失败");
+    }
+  }
+  return { added, skipped, failed, wishlistCount };
+};
+
+export const removeWishlistGame = async (steamId: string, appid: number) => {
+  if (loggedInSteamId() !== steamId) throw new Error("只能从当前登录账号的愿望单移除游戏");
+  if (!isSteamAppId(appid)) throw new Error("Steam 游戏 ID 无效");
+
+  const result = await steamRequest<{ wishlist_count?: number }>("Wishlist/RemoveFromWishlist", { appid }, {
+    session: true, details: { appid },
+  });
+  try {
+    removeCachedWishlistGame(steamId, appid);
+    removeCachedWishlistGameTags(steamId, appid);
+  } catch {
+    logWishlist("愿望单缓存更新失败", { appid });
+  }
+  return result.wishlist_count;
 };
 
 const mergeCatalog = (base: Map<number, CatalogItem>, extra: Map<number, CatalogItem>) => {
@@ -145,41 +205,36 @@ export const loadSteamWishlist = async (
   pageCount: number | null = null,
   countries: string[] = [home],
   knownAppids?: number[],
+  shareToken = "",
 ): Promise<WishlistLoad> => {
-  const key = wishlistCacheKey(steamId, home);
-  const state = wishlistCacheState(steamId, home, pageCount);
-  const previous = state.games ?? [];
-  if (!state.refresh) {
-    if (!state.games) throw new Error(wishlistCacheMessages["zh-CN"].retryLater);
-    return {
-      games: state.games,
-      refreshed: false,
-      addedAppids: [],
-      countryItems: new Map(),
-    };
+  const viewer = loggedInSteamId();
+  const key = wishlistCacheKey(steamId, home, viewer);
+  const state = shareToken ? { games: null, refresh: true } : wishlistCacheState(steamId, home, pageCount, viewer);
+  if (!state.refresh && state.games) {
+    return { games: state.games, refreshed: false, addedAppids: [], countryItems: new Map() };
   }
-  cacheSet(wishlistAttemptKey(steamId), true);
-  const token = await readWebApiToken();
-  const appids = knownAppids ? [...knownAppids] : await fetchWishlistAppIds(steamId, token);
-  const filled = await fillWishlistStoreItems(steamId, token, home, CATALOG_REQUEST, undefined, appids.length);
-  const countryItems = new Map([[home, filled.storeItems]]);
+  const appids = knownAppids ? [...knownAppids] : shareToken ? [] : await fetchWishlistAppIds(steamId);
+  if (appids.length === 0 && !shareToken && viewer === steamId) {
+    cacheSet(key, []);
+    return { games: [], refreshed: true, countryItems: new Map(), addedAppids: [] };
+  }
+  const filled = await fillWishlistStoreItems(steamId, home, CATALOG_REQUEST, undefined, pageCount ?? appids.length, shareToken);
   mergeAppIds(appids, filled.appids);
-  const catalog = new Map<number, CatalogItem>();
-  for (const [appid, item] of filled.storeItems) {
-    catalog.set(appid, catalogFromStoreItem(appid, item));
-  }
-  const missingMetadata = () => appids.filter((appid) => {
+  const countryItems = new Map([[home, filled.storeItems]]);
+  const catalog = new Map([...filled.storeItems].map(([appid, item]) => [appid, catalogFromStoreItem(appid, item)]));
+  const missingMetadata = appids.some((appid) => {
     const item = catalog.get(appid);
     return !item || item.delisted || item.title === `App ${appid}` || !item.capsule ||
       (item.releasedAt === null && !item.comingSoon);
   });
-  // Selected regions are also needed for prices; retain their complete responses for reuse.
-  for (const country of new Set(countries)) {
-    if (country === home || missingMetadata().length === 0) continue;
-    const extra = await fillWishlistStoreItems(steamId, token, country, CATALOG_REQUEST, undefined, appids.length);
-    countryItems.set(country, extra.storeItems);
-    mergeCatalog(catalog, new Map([...extra.storeItems].map(([appid, item]) =>
-      [appid, catalogFromStoreItem(appid, item)])));
+  if (missingMetadata) {
+    const regions = [...new Set(countries)].filter(country => country !== home);
+    const extras = await Promise.all(regions.map(country =>
+      fillWishlistStoreItems(steamId, country, CATALOG_REQUEST, undefined, appids.length, shareToken)));
+    for (const [index, extra] of extras.entries()) {
+      countryItems.set(regions[index], extra.storeItems);
+      mergeCatalog(catalog, new Map([...extra.storeItems].map(([appid, item]) => [appid, catalogFromStoreItem(appid, item)])));
+    }
   }
   const games = appids.map((appid) => {
     const item = catalog.get(appid);
@@ -193,16 +248,10 @@ export const loadSteamWishlist = async (
       capsule: item?.capsule ?? capsuleOf(appid),
     };
   });
-  const previousIds = new Set(previous.map((game) => game.appid));
-  const addedAppids = games
-    .filter((game) => isPricedGame(game) && !previousIds.has(game.appid))
-    .map((game) => game.appid);
-  cacheSet(key, games);
+  const previousIds = new Set(state.games?.map(game => game.appid));
+  if (!shareToken) cacheSet(key, games);
   return {
-    tagIds: filled.tagIds,
-    games,
-    refreshed: true,
-    addedAppids,
-    countryItems,
+    games, refreshed: true, countryItems, tagIds: filled.tagIds,
+    addedAppids: games.filter(game => isPricedGame(game) && !previousIds.has(game.appid)).map(game => game.appid),
   };
 };

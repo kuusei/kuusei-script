@@ -1,6 +1,7 @@
 import { domToCanvas } from "modern-screenshot";
 import qrcode from "qrcode-generator";
 import { loadValue, saveValue } from "@/shared";
+import { dialogHeader } from "./dialog";
 
 export const SCREENSHOT_WIDTHS = { mobile: 480, pc: 1280 } as const;
 export const SCREENSHOT_SCALE = 2;
@@ -182,7 +183,7 @@ const createDocument = (snapshot: ScreenshotSnapshot, options: ExportOptions) =>
   doc.className = `wl-shot-document${options.layout === "mobile" ? " is-mobile" : ""}`;
   doc.style.width = `${SCREENSHOT_WIDTHS[options.layout]}px`;
   doc.innerHTML = screenshotHtml(snapshot, options);
-  doc.querySelectorAll(".wl-tag-edit").forEach((button) => button.remove());
+  doc.querySelectorAll(".wl-tag-edit, .wl-wishlist-remove").forEach((button) => button.remove());
   // Measure with placeholders so thousands of offscreen covers do not start
   // loading or hold up the renderer's media readiness check.
   doc.querySelectorAll("img").forEach((img) => {
@@ -342,19 +343,20 @@ export const openScreenshotExport = (root: HTMLElement, snapshot: ScreenshotSnap
   const template = document.createElement("template");
   template.innerHTML = snapshot.listHtml;
   const gameCount = template.content.querySelectorAll(".wl-row").length;
-  modal.className = "wl-shot-modal";
+  modal.className = "wl-dialog-backdrop wl-shot-modal";
   modal.innerHTML = `<section class="wl-dialog wl-shot-dialog" role="dialog" aria-modal="true" aria-labelledby="wl-shot-title">
-    <div class="wl-setup-header"><h2 id="wl-shot-title" class="wl-setup-title">导出截图</h2><button type="button" class="wl-setup-close" data-shot-close aria-label="关闭">×</button></div>
+    ${dialogHeader("wl-shot-title", "导出截图")}
     <fieldset class="wl-shot-presets"><legend>图片宽度</legend>${(["mobile", "pc"] as const).map((layout) => `<label class="wl-setup-chip"><input type="radio" name="wl-shot-layout" value="${layout}" ${layout === options.layout ? "checked" : ""} /><span>${layout === "mobile" ? "手机版" : "PC 版"} · ${SCREENSHOT_WIDTHS[layout] * SCREENSHOT_SCALE}px</span><span class="wl-setup-dot" aria-hidden="true"></span></label>`).join("")}</fieldset>
     ${screenshotSwitch("wl-shot-wishlist-qr", "愿望单二维码", options.includeWishlistQr)}
     ${screenshotSwitch("wl-shot-intro", "附带插件介绍", options.includeIntro)}
     ${gameCount > 50 ? `<p class="wl-shot-note">共 ${gameCount} 款游戏，导出可能需要较长时间。</p>` : ""}
-    <p class="wl-shot-error" role="alert"></p><button type="button" class="wl-setup-go" data-shot-save>导出 JPG</button>
+    <p class="wl-shot-error" role="alert"></p>
+    <footer class="wl-dialog-footer"><button type="button" class="wl-dialog-button is-primary w-full" data-shot-save>导出 JPG</button></footer>
   </section>`;
   let busy = false;
   let awaitingConfirmation = false;
   const close = () => { if (!busy) { modal.remove(); trigger.focus(); } };
-  modal.querySelector("[data-shot-close]")!.addEventListener("click", close);
+  modal.querySelector("[data-dialog-close]")!.addEventListener("click", close);
   modal.addEventListener("click", (event) => { if (event.target === modal) close(); });
   modal.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { event.stopPropagation(); close(); }

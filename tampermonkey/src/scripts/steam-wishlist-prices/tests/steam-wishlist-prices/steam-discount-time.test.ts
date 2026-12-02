@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { steamInput, steamReply } from "./steam-fixture";
 import { priceCacheKey } from "../../cache/cache";
 import { formatDiscountEnd, gameDiscountEnd } from "../../pricing/discount-time";
 import { buildGameRows } from "../../pricing/price-rows";
@@ -39,7 +40,7 @@ beforeEach(() => {
 afterEach(() => { globalThis.fetch = originalFetch; });
 
 const respondWith = (items: unknown[]) => {
-  globalThis.fetch = (async () => Response.json({ response: { store_items: items } })) as typeof fetch;
+  globalThis.fetch = (async () => steamReply("StoreBrowse/GetItems", { store_items: items })) as typeof fetch;
 };
 
 test("personalized bundles never replace the standalone price or produce a false new low", async () => {
@@ -60,7 +61,7 @@ test("personalized bundles never replace the standalone price or produce a false
     bundle: { amount: 246, currency: "INR", name: "捆绑包" },
   };
   respondWith([bundledItem]);
-  assert.deepEqual((await fetchAppIdPrices("IN", [appid], "")).get(appid), expected);
+  assert.deepEqual((await fetchAppIdPrices("IN", [appid])).get(appid), expected);
   // Reused wishlist data and a freshly fetched regional wishlist use the same rule.
   for (const refreshed of [true, false]) {
     storage.clear();
@@ -68,10 +69,9 @@ test("personalized bundles never replace the standalone price or produce a false
     let requests = 0;
     globalThis.fetch = (async (raw: string | URL | Request) => {
       const url = new URL(String(raw));
-      if (url.pathname.includes("ajaxgetasyncconfig")) return Response.json({ data: {} });
       assert.ok(url.pathname.includes("GetWishlistSortedFiltered"));
       requests += 1;
-      return Response.json({ response: { items: [{ appid, store_item: bundledItem }] } });
+      return steamReply(url, { items: [{ appid, store_item: bundledItem }] });
     }) as typeof fetch;
     const prices = await loadSteamCountryPrices("1", ["IN"], [appid], {
       ...options, refreshed,
@@ -97,11 +97,11 @@ test("bundle minimum is exposed only when it is below the standalone price", asy
     final_price_in_cents: "5000", formatted_final_price: "¥50.00", purchase_option_name: "合集" };
   respondWith([{ ...item, best_purchase_option: standalone,
     purchase_options: [standalone, cheaperBundle] }]);
-  const deal = (await fetchAppIdPrices("CN", [appid], "")).get(appid);
+  const deal = (await fetchAppIdPrices("CN", [appid])).get(appid);
   assert.deepEqual(deal?.bundle, { amount: 50, currency: "CNY", name: "合集" });
   respondWith([{ ...item, best_purchase_option: standalone,
     purchase_options: [standalone, { ...cheaperBundle, final_price_in_cents: "7000" }] }]);
-  assert.equal((await fetchAppIdPrices("CN", [appid], "")).get(appid)?.bundle, undefined);
+  assert.equal((await fetchAppIdPrices("CN", [appid])).get(appid)?.bundle, undefined);
   const rows = buildGameRows([{
     appid, title: "Game", capsule: "", releasedAt: null,
     free: false, comingSoon: false, delisted: false,
@@ -132,7 +132,7 @@ test("DLC and coin packages cannot replace the Steam game's discounted base pack
     included_game_count: 0, final_price_in_cents: "13200", formatted_final_price: "₹132.00",
   };
   respondWith([{ appid, best_purchase_option: base, purchase_options: [base, dlc] }]);
-  assert.deepEqual((await fetchAppIdPrices("IN", [appid], "")).get(appid), {
+  assert.deepEqual((await fetchAppIdPrices("IN", [appid])).get(appid), {
     amount: 439, regular: 1099, currency: "INR", cut: 60, discountEndsAt: null,
   });
 });
@@ -142,16 +142,16 @@ test("non-bundle purchase options choose the lowest valid offer; bundle-only gam
   respondWith([{ ...item, best_purchase_option: { ...offer, bundleid: 10, final_price_in_cents: "100" },
     purchase_options: [
       { ...offer, final_price_in_cents: "9000" },
-      { ...offer, final_price_in_cents: "invalid" },
+      { ...offer, final_price_in_cents: "-1" },
       { ...offer, bundleid: 20, final_price_in_cents: "1000" },
       offer,
     ],
   }]);
-  assert.equal((await fetchAppIdPrices("CN", [item.appid], "")).get(item.appid)?.amount, 70);
+  assert.equal((await fetchAppIdPrices("CN", [item.appid])).get(item.appid)?.amount, 70);
   respondWith([{ ...item, best_purchase_option: { ...offer, bundleid: 10 },
     purchase_options: [{ ...offer, bundleid: 10 }],
   }]);
-  assert.equal((await fetchAppIdPrices("CN", [item.appid], "")).has(item.appid), false);
+  assert.equal((await fetchAppIdPrices("CN", [item.appid])).has(item.appid), false);
 });
 
 test("Steam response keeps the earliest valid discount end in milliseconds", async () => {
@@ -159,11 +159,10 @@ test("Steam response keeps the earliest valid discount end in milliseconds", asy
     ...item.best_purchase_option,
     active_discounts: [
       { discount_end_date: endsAt + 3600 }, { discount_end_date: endsAt },
-      { discount_end_date: 0 }, { discount_end_date: -1 },
-      { discount_end_date: 1.5 }, { discount_end_date: 0x100000000 }, {},
+      { discount_end_date: 0 }, {},
     ],
   } }]);
-  const deals = await fetchAppIdPrices("CN", [item.appid], "");
+  const deals = await fetchAppIdPrices("CN", [item.appid]);
   assert.equal(deals.get(item.appid)?.discountEndsAt, endsAt * 1000);
   assert.equal(deals.get(item.appid)?.amount, 70);
 });
@@ -181,7 +180,7 @@ test("Kazakhstan, Vietnam and CIS keep their native amounts and currencies", asy
         final_price_in_cents: cents,
         formatted_final_price: priceText,
       } }]);
-      const deal = (await fetchAppIdPrices(country, [item.appid], "")).get(item.appid);
+      const deal = (await fetchAppIdPrices(country, [item.appid])).get(item.appid);
       assert.equal(deal?.amount, amount);
       assert.equal(deal?.currency, currency);
     }
@@ -194,7 +193,7 @@ test("missing end dates and regular-price items do not invent deadlines", async 
     { ...item.best_purchase_option, discount_pct: 0 },
   ]) {
     respondWith([{ ...item, best_purchase_option: best }]);
-    assert.equal((await fetchAppIdPrices("CN", [item.appid], "")).get(item.appid)?.discountEndsAt, null);
+    assert.equal((await fetchAppIdPrices("CN", [item.appid])).get(item.appid)?.discountEndsAt, null);
   }
 });
 
@@ -205,7 +204,7 @@ test("legacy and expired cached prices request refresh; known missing dates stay
         amount: 70, regular: 175, currency: "CNY", cut: 60, discountEndsAt: deadline,
       } },
     });
-    assert.equal(estimateCountryFillRequests(["CN"], [item.appid], options, "", 1), expected);
+    assert.equal(estimateCountryFillRequests(["CN"], [item.appid], options, 1), expected);
   }
 });
 
@@ -225,14 +224,13 @@ test("wishlist prices keep each country's actual price, discount and deadline in
   const requests: string[] = [];
   globalThis.fetch = (async (raw: string | URL | Request) => {
     const url = new URL(String(raw));
-    if (url.pathname.includes("ajaxgetasyncconfig")) return Response.json({ data: {} });
     assert.ok(url.pathname.includes("GetWishlistSortedFiltered"));
-    const input = JSON.parse(url.searchParams.get("input_json")!);
+    const input = steamInput(url);
     requests.push(input.context.country_code);
-    return Response.json({ response: { items: [{ appid: item.appid, store_item: jpItem }] } });
+    return steamReply(url, { items: [{ appid: item.appid, store_item: jpItem }] });
   }) as typeof fetch;
   const priceOptions = { ...options, refreshed: true, countryItems: new Map([["CN", new Map([[item.appid, item]])]]) };
-  assert.equal(estimateCountryFillRequests(["CN", "JP"], [item.appid], priceOptions, "", 1), 1);
+  assert.equal(estimateCountryFillRequests(["CN", "JP"], [item.appid], priceOptions, 1), 1);
   const prices = await loadSteamCountryPrices("1", ["CN", "JP"], [item.appid], {
     ...priceOptions,
   });
@@ -255,15 +253,14 @@ test("regional actual prices are cached for one hour and then re-read from that 
     const priceOptions = {
       ...options,
     };
-    assert.equal(estimateCountryFillRequests(["JP"], [item.appid], priceOptions, "", 1), expectedRequests);
+    assert.equal(estimateCountryFillRequests(["JP"], [item.appid], priceOptions, 1), expectedRequests);
     const requests: string[] = [];
     globalThis.fetch = (async (raw: string | URL | Request) => {
       const url = new URL(String(raw));
-      if (url.pathname.includes("ajaxgetasyncconfig")) return Response.json({ data: {} });
-      const input = JSON.parse(url.searchParams.get("input_json")!);
+      const input = steamInput(url);
       assert.ok(url.pathname.includes("GetWishlistSortedFiltered"));
       requests.push(input.context.country_code);
-      return Response.json({ response: { items: [{ appid: item.appid, store_item: item }] } });
+      return steamReply(url, { items: [{ appid: item.appid, store_item: item }] });
     }) as typeof fetch;
     const prices = await loadSteamCountryPrices("1", ["JP"], [item.appid], priceOptions);
     assert.deepEqual(requests, expectedRequests ? ["JP"] : []);
@@ -277,7 +274,7 @@ test("re-added games still retry a recent no-price cache", () => {
   });
   assert.equal(estimateCountryFillRequests(["JP"], [item.appid], {
     ...options, refreshed: true, addedAppids: [item.appid],
-  }, "", 1), 1);
+  }, 1), 1);
 });
 
 test("old reconstructed caches are ignored and INR keeps Steam's final amount instead of applying the percentage", async () => {
@@ -288,18 +285,17 @@ test("old reconstructed caches are ignored and INR keeps Steam's final amount in
   const requests: string[] = [];
   globalThis.fetch = (async (raw: string | URL | Request) => {
     const url = new URL(String(raw));
-    if (url.pathname.includes("ajaxgetasyncconfig")) return Response.json({ data: {} });
     assert.ok(url.pathname.includes("GetWishlistSortedFiltered"));
-    const input = JSON.parse(url.searchParams.get("input_json")!);
+    const input = steamInput(url);
     requests.push(input.context.country_code);
-    return Response.json({ response: { items: [{ appid, store_item: {
+    return steamReply(url, { items: [{ appid, store_item: {
       appid, best_purchase_option: {
         final_price_in_cents: "221000", original_price_in_cents: "329900",
         formatted_final_price: "₹ 2,210", discount_pct: 33,
       },
-    } }] } });
+    } }] });
   }) as typeof fetch;
-  assert.equal(estimateCountryFillRequests(["IN"], [appid], options, "", 1), 1);
+  assert.equal(estimateCountryFillRequests(["IN"], [appid], options, 1), 1);
   const prices = await loadSteamCountryPrices("1", ["IN"], [appid], options);
   assert.deepEqual(requests, ["IN"]);
   assert.deepEqual(prices.get("IN")?.get(appid), {
@@ -315,12 +311,11 @@ test("a regional price disappearing clears cached offers without borrowing anoth
   let wishlistRequests = 0;
   globalThis.fetch = (async (raw: string | URL | Request) => {
     const url = new URL(String(raw));
-    if (url.pathname.includes("ajaxgetasyncconfig")) return Response.json({ data: {} });
     assert.ok(url.pathname.includes("GetWishlistSortedFiltered"));
     wishlistRequests += 1;
-    return Response.json({ response: { items: [{ appid, store_item: {
+    return steamReply(url, { items: [{ appid, store_item: {
       ...item, unvailable_for_country_restriction: true,
-    } }] } });
+    } }] });
   }) as typeof fetch;
   const prices = await loadSteamCountryPrices("1", ["CN", "JP"], [appid], {
     ...options, refreshed: true, countryItems: new Map([["CN", new Map([[appid, item]])]]),
@@ -337,19 +332,18 @@ test("large regional wishlists use all pages and the request estimate follows pa
   const pages: number[] = [];
   globalThis.fetch = (async (raw: string | URL | Request) => {
     const url = new URL(String(raw));
-    if (url.pathname.includes("ajaxgetasyncconfig")) return Response.json({ data: {} });
     assert.ok(url.pathname.includes("GetWishlistSortedFiltered"));
-    const input = JSON.parse(url.searchParams.get("input_json")!);
+    const input = steamInput(url);
     assert.equal(input.context.country_code, "IN");
     pages.push(input.start_index);
-    return Response.json({ response: { items: appids.map((appid, index) => ({
+    return steamReply(url, { items: appids.map((appid, index) => ({
       appid,
       ...(index >= input.start_index && index < input.start_index + input.page_size
         ? { store_item: { ...item, appid, best_purchase_option: { ...item.best_purchase_option, active_discounts: [] } } }
         : {}),
-    })) } });
+    })) });
   }) as typeof fetch;
-  assert.equal(estimateCountryFillRequests(["IN", "IN"], appids, options, "", 4001), 3);
+  assert.equal(estimateCountryFillRequests(["IN", "IN"], appids, options, 4001), 3);
   const prices = await loadSteamCountryPrices("1", ["IN"], appids, options, undefined, 4001);
   assert.deepEqual(pages, [0, 2000, 4000]);
   assert.equal(prices.get("IN")?.size, 4001);
@@ -359,15 +353,14 @@ test("games absent from a regional wishlist are checked by ID in that same count
   const requests: string[] = [];
   globalThis.fetch = (async (raw: string | URL | Request) => {
     const url = new URL(String(raw));
-    if (url.pathname.includes("ajaxgetasyncconfig")) return Response.json({ data: {} });
-    const input = JSON.parse(url.searchParams.get("input_json")!);
+    const input = steamInput(url);
     assert.equal(input.context.country_code, "IN");
     if (url.pathname.includes("GetWishlistSortedFiltered")) {
       requests.push("wishlist");
-      return Response.json({ response: { items: [] } });
+      return steamReply(url, { items: [] });
     }
     requests.push("items");
-    return Response.json({ response: { store_items: [item] } });
+    return steamReply(url, { store_items: [item] });
   }) as typeof fetch;
   const prices = await loadSteamCountryPrices("1", ["IN"], [item.appid], options);
   assert.deepEqual(requests, ["wishlist", "items"]);
@@ -376,7 +369,7 @@ test("games absent from a regional wishlist are checked by ID in that same count
 
 test("price rows and cards display the confirmed Beijing date and hide absent dates", async () => {
   respondWith([item]);
-  const deals = await fetchAppIdPrices("CN", [item.appid], "");
+  const deals = await fetchAppIdPrices("CN", [item.appid]);
   const rows = buildGameRows([{
     appid: item.appid, title: "No Man's Sky", capsule: "", releasedAt: null,
     free: false, comingSoon: false, delisted: false,

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { loadWishlistTags, matchesWishlistTags, renameWishlistTag, saveGameTags, tokenSteamId, type WishlistTags } from "../../steam/wishlist-tags";
+import { steamInput, steamReply } from "./steam-fixture";
+import { loggedInSteamId, resolveSteamId, wishlistPageCountry } from "../../steam/steam-id";
+import { loadWishlistTags, matchesWishlistTags, renameWishlistTag, saveGameTags, type WishlistTags } from "../../steam/wishlist-tags";
 import { steamListHtml } from "../../ui/steam-list";
 import { mountWishlistTagControls, tagEscape } from "../../ui/wishlist-tags";
 import type { ReportPayload } from "../../ui/report-html";
@@ -13,12 +15,10 @@ const originalGm = globalThis.GM_xmlhttpRequest;
 const originalNow = Date.now;
 const storage = new Map<string, unknown>();
 const calls: { method: string; input: any; write: boolean }[] = [];
-let activeToken: string;
-let respond: (method: string, input: any) => Response;
+let activeAccount: string | null;
+let respond: (method: string, input: ReturnType<typeof steamInput>) => [object, string];
 let now: number;
-const token = (sub = steamId, exp = Math.floor(Date.now() / 1000) + 3600) =>
-  `eyJhbGciOiJub25lIn0.${Buffer.from(JSON.stringify({ sub, exp })).toString("base64url")}.signature`;
-const reply = (response: object, result = "1") => Response.json({ response }, { headers: { "x-eresult": result } });
+const reply = (response: object, result = "1"): [object, string] => [response, result];
 const snapshot = (): WishlistTags => ({
   available: true, editable: true, warning: null,
   categories: [{ id: "9007199254740993", name: "想买" }, { id: "2", name: "等等" }],
@@ -26,9 +26,9 @@ const snapshot = (): WishlistTags => ({
 });
 beforeEach(() => {
   now = originalNow(); Date.now = () => now;
-  storage.clear(); calls.length = 0; activeToken = token();
+  storage.clear(); calls.length = 0; activeAccount = steamId;
   Object.assign(globalThis, {
-    document: { getElementById: () => ({ attributes: [{ name: "data-userconfig", value: JSON.stringify({ webapi_token: activeToken }) }] }) },
+    document: { getElementById: () => ({ textContent: JSON.stringify({ UserConfig: { logged_in: Boolean(activeAccount), steamid: activeAccount } }) }) },
     GM_getValue: (key: string, fallback: unknown) => storage.get(key) ?? fallback,
     GM_setValue: (key: string, value: unknown) => storage.set(key, structuredClone(value)),
     GM_xmlhttpRequest: undefined,
@@ -38,12 +38,12 @@ beforeEach(() => {
   ] }) : reply({ items: [{ appid: 220, category_ids: ["9007199254740993"] }, { appid: 440 }] });
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const parsed = new URL(String(url));
-    const params = init?.body ? new URLSearchParams(String(init.body)) : parsed.searchParams;
-    const method = parsed.pathname.split("/")[2];
-    const input = JSON.parse(params.get("input_json")!);
+    const method = parsed.pathname.split("/")[3];
+    const input = steamInput(parsed, init);
     calls.push({ method, input, write: init?.method === "POST" });
-    assert.equal(params.get("access_token"), activeToken);
-    return respond(method, input);
+    assert.equal(init?.mode, "same-origin");
+    assert.equal(init?.credentials, activeAccount ? "same-origin" : "omit");
+    return steamReply(parsed, ...respond(method, input));
   }) as typeof fetch;
 });
 afterEach(() => { globalThis.fetch = originalFetch; globalThis.document = originalDocument; globalThis.GM_xmlhttpRequest = originalGm; Date.now = originalNow; });
@@ -55,8 +55,37 @@ test("reads game/DLC memberships and preserves uint64 category IDs in two reques
   assert.equal(tags.categories[0].id, "9007199254740993");
   assert.equal(calls.length, 2);
   assert.equal(calls[1].input.context.country_code, "IN");
-  assert.equal(calls[1].input.filters && Object.keys(calls[1].input.filters).length, 0);
-  assert.equal(JSON.stringify([...storage.values()]).includes(activeToken), false);
+});
+test("recognizes the signed-in account and loads tags after Steam removes the bootstrap element", async () => {
+  const originalWindow = globalThis.unsafeWindow;
+  const originalLocation = globalThis.location;
+  const header = { steamid: steamId, storeBrowseContext: { country: "IN" } };
+  const wishlist = { steamid: steamId, filters: {} };
+  const loaderData = [JSON.stringify(header), JSON.stringify(wishlist)];
+  Object.assign(globalThis, {
+    document: { getElementById: () => null },
+    unsafeWindow: { SSR: { loaderData }, console },
+    location: new URL("https://store.steampowered.com/wishlist/id/my-wishlist/"),
+  });
+  try {
+    assert.equal(loggedInSteamId(), steamId);
+    assert.equal(resolveSteamId(), steamId);
+    assert.equal(wishlistPageCountry(), "IN");
+    const tags = await loadWishlistTags(steamId, "IN");
+    assert.equal(tags.editable, true);
+    assert.deepEqual(tags.items[220], ["9007199254740993"]);
+    assert.deepEqual(calls.map(call => call.method), ["GetWishlistCategories", "GetWishlistSortedFiltered"]);
+
+    loaderData[0] = JSON.stringify({ ...header, steamid: "0" });
+    activeAccount = null;
+    calls.length = 0;
+    assert.equal(resolveSteamId(), steamId);
+    assert.equal(loggedInSteamId(), null);
+    assert.equal((await loadWishlistTags(steamId, "IN")).available, false);
+    assert.equal(calls.length, 0);
+  } finally {
+    Object.assign(globalThis, { unsafeWindow: originalWindow, location: originalLocation });
+  }
 });
 test("other wishlists require a share token and remain read-only", async () => {
   assert.equal((await loadWishlistTags(otherId, "CN")).available, false);
@@ -68,6 +97,23 @@ test("other wishlists require a share token and remain read-only", async () => {
   assert.equal(storage.size, 0);
   await assert.rejects(() => saveGameTags(otherId, 440, tags, { add: [], remove: [], create: ["标签"] }), /自己的愿望单/);
   assert.equal(calls.filter((call) => call.write).length, 0);
+});
+test("shared wishlist requests write safe summaries to the page console", async () => {
+  const originalWindow = globalThis.unsafeWindow;
+  const logs: unknown[][] = [];
+  Object.assign(globalThis, { unsafeWindow: { console: { info: (...args: unknown[]) => logs.push(args) } } });
+  try {
+    activeAccount = null;
+    const shareToken = "restricted-share-example";
+    const tags = await loadWishlistTags(otherId, "CN", shareToken);
+    assert.equal(tags.editable, false);
+    assert.ok(logs.some(([event]) => String(event).endsWith("Steam 请求")));
+    assert.ok(logs.some(([event, data]) => String(event).endsWith("Steam 响应数据") &&
+      (data as { records: number }).records === 2));
+    assert.equal(JSON.stringify(logs).includes(shareToken), false);
+  } finally {
+    Object.assign(globalThis, { unsafeWindow: originalWindow });
+  }
 });
 test("fresh wishlist memberships avoid a duplicate wishlist request", async () => {
   const tags = await loadWishlistTags(steamId, "IN", "", { 220: ["2"], 440: [] });
@@ -130,7 +176,7 @@ test("expired cache failures do not renew freshness or enable edits", async () =
 test("cached labels are never exposed after switching accounts or through another share link", async () => {
   await loadWishlistTags(steamId, "IN");
   calls.length = 0;
-  activeToken = token(otherId);
+  activeAccount = otherId;
   assert.equal((await loadWishlistTags(steamId, "IN")).available, false);
   assert.equal(calls.length, 0);
   respond = (method) => method === "GetSharedWishlistCategories" ? reply({ categories: [] }) : reply({ items: [{ appid: 440 }] });
@@ -246,7 +292,7 @@ test("save sends only requested deltas and retains successful operations on part
 });
 test("HTTP 200 with failed or absent EResult cannot silently remove a category", async () => {
   const tags = snapshot();
-  respond = () => Response.json({ response: {} });
+  respond = () => reply({}, "");
   assert.equal((await saveGameTags(steamId, 220, tags, { remove: ["9007199254740993"], add: [], create: [] })).length, 1);
   assert.deepEqual(tags.items[220], ["9007199254740993"]);
 });
@@ -259,10 +305,11 @@ test("successful rename updates all uses of the shared definition; failed rename
   await assert.rejects(() => renameWishlistTag(steamId, tags, "9007199254740993", "失败"), /结果 8/);
   assert.equal(tags.categories[0].name, "改名");
 });
-test("expired/invalid tokens and switched accounts cannot edit", async () => {
-  assert.equal(tokenSteamId(token(steamId, 1)), null);
-  assert.equal(tokenSteamId("bad"), null);
-  activeToken = token(otherId);
+test("a logged-out or switched account cannot edit", async () => {
+  activeAccount = null;
+  assert.equal(loggedInSteamId(), null);
+  await assert.rejects(() => renameWishlistTag(steamId, snapshot(), "2", "修改"), /自己的愿望单/);
+  activeAccount = otherId;
   await assert.rejects(() => renameWishlistTag(steamId, snapshot(), "2", "修改"), /自己的愿望单/);
   assert.equal(calls.length, 0);
 });

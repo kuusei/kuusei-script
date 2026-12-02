@@ -2,7 +2,9 @@ import { COUNTRIES } from "../config";
 import type { CountryColumn } from "../config";
 import type { GameRow } from "../pricing/price-rows";
 import type { WishlistTags } from "../steam/wishlist-tags";
+import { wishlistRemovalDialogHtml } from "./wishlist-removal";
 import { tagControlsHtml } from "./wishlist-tags";
+import { wishlistTransferCopy } from "./wishlist-transfer";
 
 export type ReportPayload = {
   wishlistCount?: number;
@@ -15,6 +17,7 @@ export type ReportPayload = {
   rows: GameRow[];
   tags?: WishlistTags;
   tagShareToken?: string;
+  canEditWishlist?: boolean;
   itad?: { enabled: boolean; home: string; warning: string | null };
 };
 
@@ -28,6 +31,42 @@ const fmtWhen = (iso: string) => {
 
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const summaryMessages = {
+  "zh-CN": {
+    group: "比价统计",
+    games: "显示游戏", current: "本区总价", regular: "原价总额", history: "史低总价",
+    missingPrice: (count: number) => `${count} 款无价格`,
+    missingHistory: (count: number) => `${count} 款无史低`,
+    itadDisabled: "ITAD 未启用",
+  },
+  "en-US": {
+    group: "Comparison summary",
+    games: "Games shown", current: "Current total", regular: "Regular total", history: "Historical low total",
+    missingPrice: (count: number) => `${count} without a price`,
+    missingHistory: (count: number) => `${count} without a historical low`,
+    itadDisabled: "ITAD is disabled",
+  },
+};
+
+export const reportSummaryCopy = summaryMessages["zh-CN"];
+
+type ReportMetric = {
+  kind: "games" | "current" | "regular" | "history";
+  value: string;
+  suffix?: string;
+  detail?: string;
+};
+
+export const renderReportMetrics = (metrics: ReportMetric[]) => ({
+  html: metrics.map(({ kind, value, suffix, detail }) => `<div class="wl-report-metric" data-metric="${kind}">
+    <dt>${reportSummaryCopy[kind]}</dt>
+    <dd class="wl-report-metric-value">${escapeHtml(value)}${suffix ? ` <span>${escapeHtml(suffix)}</span>` : ""}</dd>
+    ${detail ? `<dd class="wl-report-metric-detail">${escapeHtml(detail)}</dd>` : ""}
+  </div>`).join(""),
+  text: metrics.map(({ kind, value, suffix, detail }) =>
+    [reportSummaryCopy[kind], value, suffix, detail ? `· ${detail}` : ""].filter(Boolean).join(" ")).join(" · "),
+});
 
 const filterToggle = (id: string, label: string, tip = "") =>
   `<span class="wl-filter-option${tip ? " tip" : ""}"><label class="wl-filter-toggle"><input id="${id}" type="checkbox"${tip ? ` aria-describedby="${id}-tip"` : ""} /><span class="wl-filter-face"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="wl-filter-add" d="M8 3.5v9M3.5 8h9" /><path class="wl-filter-check" d="m3.5 8 3 3 6-6" /></svg><span>${label}</span></span></label>${tip ? `<span id="${id}-tip" class="tip-box wl-filter-tip-box" role="tooltip">${escapeHtml(tip)}</span>` : ""}</span>`;
@@ -60,7 +99,9 @@ export const renderReportShell = (payload: ReportPayload) => {
               </div>
             </div>
           </span>
-          <button type="button" id="setup-open" class="text-xs font-normal text-near underline underline-offset-2">设置</button>
+          <button type="button" id="setup-open" class="wl-header-action">设置</button>
+          ${payload.canEditWishlist ? `<button type="button" id="wishlist-import-open" class="wl-header-action">${wishlistTransferCopy.importEntry}</button>` : ""}
+          <button type="button" id="wishlist-export-open" class="wl-header-action">${wishlistTransferCopy.exportEntry}</button>
         </h1>
         <p class="ml-auto shrink-0 text-xs text-muted">生成于 ${fmtWhen(payload.generatedAt)} · 汇率 ${fmtWhen(payload.fxAt)}</p>
       </div>
@@ -68,54 +109,55 @@ export const renderReportShell = (payload: ReportPayload) => {
     </div>
   </header>
   <div class="wl-toolbar">
-    <input id="q" type="search" placeholder="搜索游戏 / AppID" class="wl-toolbar-search" />
-    <div class="relative">
-      <button type="button" id="cheap-menu-btn" class="wl-toolbar-button">
-        <span id="cheap-menu-label">最低价区：全部</span>
-        <span id="cheap-menu-stat" class="hidden rounded-full bg-chip px-1.5 text-[11px] text-muted tabular-nums"></span>
-        <svg class="size-3.5 text-muted" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" /></svg>
-      </button>
-      <div id="cheap-menu-panel" class="wl-pop absolute left-0 z-40 mt-2 hidden w-64 rounded-xl p-2">
-        <div id="cheap-menu-list" class="max-h-72 overflow-auto"></div>
-      </div>
-    </div>
-    <div class="relative">
-      <button type="button" id="region-menu-btn" class="wl-toolbar-button">
-        比价区域
-        <span id="region-menu-count" class="rounded-full bg-chip px-1.5 text-[11px] text-muted">0/0</span>
-        <svg class="size-3.5 text-muted" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" /></svg>
-      </button>
-      <div id="region-menu-panel" class="wl-pop absolute left-0 z-40 mt-2 hidden w-52 rounded-xl p-2">
-        <div id="region-menu-list" class="max-h-72 overflow-auto">${regionItems}</div>
-        <p class="px-2 py-1 text-[11px] leading-4 text-muted">建议少于 8 个，区越多请求越慢</p>
-        <button type="button" id="regions-all" class="wl-opt mt-1 w-full px-2 py-1.5 text-left text-xs text-muted">全选</button>
-      </div>
-    </div>
-    <div class="relative wl-toolbar-sort">
-      <div class="wl-sort-controls">
-        <button type="button" id="sort-menu-btn" class="wl-toolbar-button">
-          <span id="sort-menu-label">相对账户区</span>
+    <div class="wl-toolbar-controls">
+      <input id="q" type="search" placeholder="搜索游戏 / AppID" class="wl-toolbar-search" />
+      <div class="relative">
+        <button type="button" id="cheap-menu-btn" class="wl-toolbar-button">
+          <span id="cheap-menu-label">最低价区：全部</span>
+          <span id="cheap-menu-stat" class="hidden rounded-full bg-chip px-1.5 text-[11px] text-muted tabular-nums"></span>
           <svg class="size-3.5 text-muted" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" /></svg>
         </button>
-        <button type="button" id="sort-dir-btn" class="wl-toolbar-button" title="切换正序 / 倒序">
-          <span id="sort-dir-label">低→高</span>
+        <div id="cheap-menu-panel" class="wl-pop absolute left-0 z-40 mt-2 hidden w-64 rounded-xl p-2">
+          <div id="cheap-menu-list" class="max-h-72 overflow-auto"></div>
+        </div>
+      </div>
+      <div class="relative">
+        <button type="button" id="region-menu-btn" class="wl-toolbar-button">
+          比价区域
+          <span id="region-menu-count" class="rounded-full bg-chip px-1.5 text-[11px] text-muted">0/0</span>
+          <svg class="size-3.5 text-muted" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" /></svg>
         </button>
+        <div id="region-menu-panel" class="wl-pop absolute left-0 z-40 mt-2 hidden w-52 rounded-xl p-2">
+          <div id="region-menu-list" class="max-h-72 overflow-auto">${regionItems}</div>
+          <button type="button" id="regions-all" class="wl-opt mt-1 w-full px-2 py-1.5 text-left text-xs text-muted">全选</button>
+        </div>
       </div>
-      <div id="sort-menu-panel" class="wl-pop absolute left-0 z-40 mt-2 hidden w-52 rounded-xl p-2">
-        <div id="sort-menu-list" class="max-h-72 overflow-auto"></div>
+      <div class="relative wl-toolbar-sort">
+        <div class="wl-sort-controls">
+          <button type="button" id="sort-menu-btn" class="wl-toolbar-button">
+            <span id="sort-menu-label">相对账户区</span>
+            <svg class="size-3.5 text-muted" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" /></svg>
+          </button>
+          <button type="button" id="sort-dir-btn" class="wl-toolbar-button" title="切换正序 / 倒序">
+            <span id="sort-dir-label">低→高</span>
+          </button>
+        </div>
+        <div id="sort-menu-panel" class="wl-pop absolute left-0 z-40 mt-2 hidden w-52 rounded-xl p-2">
+          <div id="sort-menu-list" class="max-h-72 overflow-auto"></div>
+        </div>
+      </div>
+      ${payload.tags ? tagControlsHtml() : ""}
+      <div class="wl-toolbar-filters" role="group" aria-label="游戏筛选">
+        <div class="wl-price-filters" role="group" aria-label="价格筛选">
+          ${filterToggle("sale", "折扣")}
+          ${payload.itad?.enabled ? filterToggle("history-low", "史低", "本区已达史低，包含新史低。ITAD 的新史低识别不完全准确，部分新史低可能仅标记为史低。") + filterToggle("new-low", "新史低", "本区现价低于 ITAD 史低，或 ITAD 报价标记为新史低且与现价一致。识别结果不完全准确，部分新史低可能仅标记为史低，不会出现在此筛选中。") : ""}
+        </div>
+        ${filterToggle("missing", "锁区")}
+        ${filterToggle("gift", "可赠礼")}
+        ${filterToggle("soon", "屏蔽未发售")}
       </div>
     </div>
-    ${payload.tags ? tagControlsHtml() : ""}
-    <span id="count" class="wl-toolbar-count"></span>
-    <div class="wl-toolbar-filters" role="group" aria-label="游戏筛选">
-      <div class="wl-price-filters" role="group" aria-label="价格筛选">
-        ${filterToggle("sale", "折扣")}
-        ${payload.itad?.enabled ? filterToggle("history-low", "史低", "本区已达史低，包含新史低。ITAD 的新史低识别不完全准确，部分新史低可能仅标记为史低。") + filterToggle("new-low", "新史低", "本区现价低于 ITAD 史低，或 ITAD 报价标记为新史低且与现价一致。识别结果不完全准确，部分新史低可能仅标记为史低，不会出现在此筛选中。") : ""}
-      </div>
-      ${filterToggle("missing", "锁区")}
-      ${filterToggle("gift", "可赠礼")}
-      ${filterToggle("soon", "屏蔽未发售")}
-    </div>
+    <dl id="report-metrics" class="wl-report-metrics" aria-label="${reportSummaryCopy.group}"></dl>
   </div>
   <div class="relative flex min-h-0 flex-1 flex-col px-5 py-4">
     <div id="list"></div>
@@ -123,5 +165,6 @@ export const renderReportShell = (payload: ReportPayload) => {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" /><circle cx="12" cy="13" r="3.5" /></svg>
     </button>
   </div>
+  ${payload.canEditWishlist ? wishlistRemovalDialogHtml() : ""}
 </div>`;
 };

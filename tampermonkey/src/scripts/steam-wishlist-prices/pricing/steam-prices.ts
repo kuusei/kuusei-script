@@ -3,12 +3,10 @@ import { loadValue, saveValue } from "@/shared";
 import { priceCacheKey, PRICE_TTL_MS } from "../cache/cache";
 import { WISHLIST_STORE_FILL_MAX } from "../config";
 import {
-  buildGetItemsUrl,
   chunkGetItems,
   fillWishlistStoreItems,
+  fetchStoreItems,
   PRICE_DATA_REQUEST,
-  readWebApiToken,
-  steamGetJson,
   type SteamPurchaseOption,
   type SteamStoreItem,
 } from "../steam/steam-http";
@@ -164,18 +162,14 @@ const toDeal = (item: SteamStoreItem, country: string, appid?: number): SteamDea
   };
 };
 
-export const fetchAppIdPrices = async (country: string, appids: number[], token: string) => {
+export const fetchAppIdPrices = async (country: string, appids: number[]) => {
   const deals = new Map<number, SteamDeal>();
   if (appids.length === 0) {
     return deals;
   }
   const context = { language: "schinese", country_code: country };
-  for (const group of chunkGetItems(appids, context, PRICE_DATA_REQUEST, token)) {
-    const data = await steamGetJson<{ response?: { store_items?: SteamStoreItem[] } }>(
-      buildGetItemsUrl(group, context, PRICE_DATA_REQUEST, token),
-      `Steam GetItems prices ${country}`,
-    );
-    for (const item of data.response?.store_items ?? []) {
+  for (const group of chunkGetItems(appids, context, PRICE_DATA_REQUEST)) {
+    for (const item of await fetchStoreItems(group, context, PRICE_DATA_REQUEST)) {
       const appid = item.appid && item.appid > 0 ? item.appid : item.id;
       const deal = toDeal(item, country, appid);
       if (appid && deal) {
@@ -188,10 +182,10 @@ export const fetchAppIdPrices = async (country: string, appids: number[], token:
 
 export const fetchWishlistCountryPrices = async (
   steamId: string,
-  token: string,
   country: string,
   appids: number[],
   listSize = 0,
+  shareToken = "",
 ) => {
   const deals = new Map<number, SteamDeal>();
   if (appids.length === 0) {
@@ -200,11 +194,11 @@ export const fetchWishlistCountryPrices = async (
   const needed = new Set(appids);
   const { appids: sortedIds, storeItems } = await fillWishlistStoreItems(
     steamId,
-    token,
     country,
     PRICE_DATA_REQUEST,
     needed,
     Math.max(listSize, appids.length),
+    shareToken,
   );
   for (const appid of appids) {
     const item = storeItems.get(appid);
@@ -219,7 +213,7 @@ export const fetchWishlistCountryPrices = async (
   const sortedSet = new Set(sortedIds);
   const leftover = appids.filter((appid) => !sortedSet.has(appid));
   if (leftover.length > 0) {
-    const extra = await fetchAppIdPrices(country, leftover, token);
+    const extra = await fetchAppIdPrices(country, leftover);
     for (const [appid, deal] of extra) {
       deals.set(appid, deal);
     }
@@ -231,6 +225,7 @@ export type CountryPriceLoad = {
   refreshed: boolean;
   addedAppids: number[];
   countryItems: Map<string, Map<number, SteamStoreItem>>;
+  shareToken?: string;
 };
 
 const loadedItems = (country: string, options: CountryPriceLoad) => {
@@ -247,7 +242,7 @@ const pendingIds = (country: string, appids: number[], options: CountryPriceLoad
 };
 
 export const estimateCountryFillRequests = (
-  countries: string[], appids: number[], options: CountryPriceLoad, token: string, wishlistCount: number,
+  countries: string[], appids: number[], options: CountryPriceLoad, wishlistCount: number,
 ) => {
   if (appids.length === 0) return 0;
   const pages = Math.max(1, Math.ceil(Math.max(wishlistCount, appids.length) / WISHLIST_STORE_FILL_MAX));
@@ -255,7 +250,7 @@ export const estimateCountryFillRequests = (
     const items = loadedItems(country, options);
     if (items) {
       const missing = [...new Set(appids)].filter((appid) => !items.has(appid));
-      return total + chunkGetItems(missing, { language: "schinese", country_code: country }, PRICE_DATA_REQUEST, token).length;
+      return total + chunkGetItems(missing, { language: "schinese", country_code: country }, PRICE_DATA_REQUEST).length;
     }
     return total + (pendingIds(country, appids, options, Date.now()).length > 0 ? pages : 0);
   }, 0);
@@ -275,41 +270,38 @@ export const loadSteamCountryPrices = async (
   countries: string[],
   appids: number[],
   options: CountryPriceLoad,
-  onCountry?: (country: string, index: number, total: number) => void,
+  onCountry?: (country: string, completed: number, total: number) => void,
   wishlistCount = appids.length,
 ) => {
   const now = Date.now();
   const selected = [...new Set(countries)];
   const uniqueAppids = [...new Set(appids)];
-  let token: string | undefined;
-  const getToken = async () => token ??= await readWebApiToken();
-  for (const country of selected) {
+  const work = selected.map((country) => ({ country, appids: pendingIds(country, uniqueAppids, options, now) }));
+  const total = work.filter((job) => job.appids.length > 0).length;
+  let completed = 0;
+  await Promise.all(work.map(async ({ country, appids }) => {
     const items = loadedItems(country, options);
-    if (!items) continue;
-    const deals = new Map<number, SteamDeal>();
-    for (const appid of uniqueAppids) {
-      const item = items.get(appid);
-      const deal = item ? toDeal(item, country, appid) : null;
-      if (deal) deals.set(appid, deal);
-    }
-    const missing = uniqueAppids.filter((appid) => !items.has(appid));
-    if (missing.length > 0) {
-      for (const [appid, deal] of await fetchAppIdPrices(country, missing, await getToken())) {
-        deals.set(appid, deal);
+    if (items) {
+      const deals = new Map<number, SteamDeal>();
+      const missing: number[] = [];
+      for (const appid of uniqueAppids) {
+        const item = items.get(appid);
+        if (!item) { missing.push(appid); continue; }
+        const deal = toDeal(item, country, appid);
+        if (deal) deals.set(appid, deal);
       }
+      if (missing.length > 0) {
+        for (const [appid, deal] of await fetchAppIdPrices(country, missing)) {
+          deals.set(appid, deal);
+        }
+      }
+      rememberDeals(country, uniqueAppids, deals, now);
+    } else if (appids.length > 0) {
+      const deals = await fetchWishlistCountryPrices(steamId, country, appids, wishlistCount, options.shareToken);
+      rememberDeals(country, appids, deals, Date.now());
+      onCountry?.(country, ++completed, total);
     }
-    rememberDeals(country, uniqueAppids, deals, now);
-  }
-  const work = selected.map((country) => ({ country, appids: pendingIds(country, uniqueAppids, options, now) }))
-    .filter((job) => job.appids.length > 0);
-  if (work.length > 0) {
-    const token = await getToken();
-    for (const [index, job] of work.entries()) {
-      onCountry?.(job.country, index + 1, work.length);
-      const deals = await fetchWishlistCountryPrices(steamId, token, job.country, job.appids, wishlistCount);
-      rememberDeals(job.country, job.appids, deals, Date.now());
-    }
-  }
+  }));
   const result = new Map<string, Map<number, SteamDeal>>();
   for (const country of selected) {
     const bucket = loadBucket(country);

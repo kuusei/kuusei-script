@@ -538,7 +538,10 @@ test("report renders ITAD settings and switching home refetches history even wit
   };
   const html = renderReportShell(payload);
   assert.match(html, /id="setup-open"/);
-  assert.doesNotMatch(html, /id="itad-settings"|id="guide-open"|id="guide"|美区参考/);
+  assert.match(html, /id="setup-open"[^>]*>设置<\/button>\s*<button[^>]*id="wishlist-export-open"/);
+  const editable = renderReportShell({ ...payload, canEditWishlist: true });
+  assert.match(editable, /id="setup-open"[^>]*>设置<\/button>\s*<button[^>]*id="wishlist-import-open"[^>]*>导入<\/button>\s*<button[^>]*id="wishlist-export-open"/);
+  assert.doesNotMatch(html, /id="itad-settings"|id="guide-open"|id="guide"|美区参考|建议少于 8 个/);
   const { root, nodes } = reportHarness();
   let refetched = 0;
   let openedSetup = 0;
@@ -653,7 +656,7 @@ test("price filters are mutually exclusive, history lows require a sale, and sea
     countries: [{ code: "CN", label: "中国", group: "base" }],
     rows: [
       { ...game(1, "Above", 50), historyLow: { ...history, atLow: false } },
-      { ...game(2, "Repeat Low", 0), historyLow: history },
+      { ...game(2, "Repeat Low", 0), historyLow: { ...history, amount: 0, cny: 0 } },
       { ...game(3, "Fresh Low", 50), itadNewLow: true },
       { ...game(4, "Foreign Low", 0), historyLow: { ...history, country: "US" } },
       { ...game(5, "Unknown", 50), historyLow: { ...history, atLow: null } },
@@ -669,6 +672,14 @@ test("price filters are mutually exclusive, history lows require a sale, and sea
   assert.doesNotMatch(group, /有折扣/);
   const { root, nodes } = reportHarness();
   mountReport(root, payload);
+  const metric = (kind: string, reportNodes = nodes) => {
+    const html: string = reportNodes.get("#report-metrics").innerHTML;
+    const card = html.split(`data-metric="${kind}">`)[1].split("</div>")[0];
+    return {
+      value: card.match(/class="wl-report-metric-value">(.+?)<\/dd>/)?.[1].replace(/<[^>]+>/g, ""),
+      detail: card.match(/class="wl-report-metric-detail">(.+?)<\/dd>/)?.[1],
+    };
+  };
   const setFilter = (id: string, checked: boolean) => nodes.get(`#${id}`).events.get("change")({ target: { checked } });
   const assertSelection = (selected: string | null) => {
     for (const id of ["sale", "history-low", "new-low"]) {
@@ -677,10 +688,16 @@ test("price filters are mutually exclusive, history lows require a sale, and sea
   };
   const titles = () => [...nodes.get("#list").innerHTML.matchAll(/class="wl-title"[^>]*>([^<]*)<\/a>/g)].map((match: RegExpMatchArray) => match[1]).sort();
   assert.equal(titles().length, 6);
+  assert.equal(metric("games").value, "6 / 6");
+  assert.deepEqual(metric("history"), { value: "¥20.00", detail: "3 款无史低" });
+  nodes.get("#q").events.get("input")({ target: { value: "Repeat" } });
+  assert.deepEqual(metric("history"), { value: "¥0.00", detail: undefined });
+  nodes.get("#q").events.get("input")({ target: { value: "" } });
   assertSelection(null);
   setFilter("history-low", true);
   assertSelection("history-low");
   assert.deepEqual(titles(), ["Fresh Low"]);
+  assert.deepEqual(metric("history"), { value: "—", detail: "1 款无史低" });
   setFilter("new-low", true);
   assertSelection("new-low");
   assert.deepEqual(titles(), ["Fresh Low"]);
@@ -712,7 +729,9 @@ test("price filters are mutually exclusive, history lows require a sale, and sea
   setFilter("history-low", true);
   assertSelection("history-low");
   assert.deepEqual(titles(), []);
-  assert.equal(nodes.get("#count").textContent, "显示 0 / 6 · 本区总价 ¥0.00 · 原价 ¥0.00");
+  assert.equal(metric("games").value, "0 / 6");
+  assert.equal(metric("current").value, "¥0.00");
+  assert.equal(metric("regular").value, "¥0.00");
   assert.doesNotMatch(nodes.get("#list").innerHTML, /aria-label="本区已达史低">史低/);
   for (const itad of [undefined, { enabled: false, home: "CN", warning: null }]) {
     const disabled = { ...payload, itad };
@@ -722,12 +741,14 @@ test("price filters are mutually exclusive, history lows require a sale, and sea
     assert.doesNotMatch(html, /id="history-low"|id="new-low"/);
     const unconfigured = reportHarness(["#history-low", "#new-low"]);
     mountReport(unconfigured.root, disabled);
-    assert.equal(unconfigured.nodes.get("#count").textContent, "显示 6 / 6 · 本区总价 ¥60.00 · 原价 ¥120.00");
+    const values = () => ["games", "current", "regular"].map(kind => metric(kind, unconfigured.nodes).value);
+    assert.deepEqual(values(), ["6 / 6", "¥60.00", "¥120.00"]);
+    assert.deepEqual(metric("history", unconfigured.nodes), { value: "—", detail: "ITAD 未启用" });
     unconfigured.nodes.get("#sale").events.get("change")({ target: { checked: true } });
-    assert.equal(unconfigured.nodes.get("#count").textContent, "显示 3 / 6 · 本区总价 ¥30.00 · 原价 ¥60.00");
+    assert.deepEqual(values(), ["3 / 6", "¥30.00", "¥60.00"]);
     assert.equal(unconfigured.nodes.get("#sale").checked, true);
     unconfigured.nodes.get("#sale").events.get("change")({ target: { checked: false } });
-    assert.equal(unconfigured.nodes.get("#count").textContent, "显示 6 / 6 · 本区总价 ¥60.00 · 原价 ¥120.00");
+    assert.deepEqual(values(), ["6 / 6", "¥60.00", "¥120.00"]);
   }
   assert.match(renderReportShell({ ...payload, itad: { enabled: true, home: "CN", warning: "failed" } }), /id="history-low"/);
   assert.match(renderReportShell({ ...payload, itad: { enabled: true, home: "CN", warning: "failed" } }), /id="new-low"/);

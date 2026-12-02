@@ -1,4 +1,5 @@
 import { loadWishlistTags, matchesWishlistTags, renameWishlistTag, saveGameTags } from "../steam/wishlist-tags";
+import { dialogHeader } from "./dialog";
 import type { ReportPayload } from "./report-html";
 
 export const tagEscape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -56,10 +57,14 @@ export const mountWishlistTagControls = (root: ParentNode, payload: ReportPayloa
     find("tags-menu-panel").classList.add("hidden");
     find("tags-menu-btn").setAttribute("aria-expanded", "false");
     dialog = document.createElement("div");
-    dialog.className = "wl-tag-modal";
-    dialog.innerHTML = `<section class="wl-pop wl-tag-dialog" role="dialog" aria-modal="true" aria-labelledby="tag-dialog-title"><div class="wl-tag-dialog-heading"><h2 id="tag-dialog-title">${tagEscape(title)}</h2><button type="button" data-tag-close class="wl-tag-dialog-close" aria-label="关闭">×</button></div><div id="tag-dialog-body"></div><p id="tag-dialog-message" class="wl-tags-message" role="status"></p></section>`;
+    dialog.className = "wl-dialog-backdrop";
+    dialog.innerHTML = `<section class="wl-dialog wl-tag-dialog" role="dialog" aria-modal="true" aria-labelledby="tag-dialog-title">
+      ${dialogHeader("tag-dialog-title", tagEscape(title))}
+      <div id="tag-dialog-body" class="wl-dialog-body"></div>
+      <p id="tag-dialog-message" class="wl-tags-message" role="status"></p>
+    </section>`;
     find("tags-controls").appendChild(dialog);
-    dialog.querySelector("[data-tag-close]")!.addEventListener("click", () => { if (!busy) close(); });
+    dialog.querySelector("[data-dialog-close]")!.addEventListener("click", () => { if (!busy) close(); });
     dialog.addEventListener("click", (event) => { if (event.target === dialog && !busy) close(); });
     dialog.addEventListener("keydown", (event) => {
       if (event.key === "Escape") { event.stopPropagation(); if (!busy) close(); }
@@ -84,7 +89,8 @@ export const mountWishlistTagControls = (root: ParentNode, payload: ReportPayloa
     let original = new Set(tags.items[appid]);
     let picked = new Set(original);
     let created: string[] = [];
-    body.innerHTML = `<div class="wl-tag-editor-section"><h3>当前类别</h3><div id="tag-current" class="wl-tag-chips"></div></div><input id="tag-edit-search" class="wl-tag-input wl-tag-editor-input" type="search" maxlength="500" placeholder="按名称搜索或添加新类别" aria-label="按名称搜索或添加新类别" /><div class="wl-tag-editor-section"><h3>我的其他类别</h3><div id="tag-edit-options" class="wl-tag-chips"></div><button type="button" id="tag-create" class="wl-tag-chip wl-tag-create-choice hidden"></button></div><div class="wl-tag-dialog-footer"><button type="button" id="tag-save" class="wl-tag-save">完成</button></div>`;
+    body.innerHTML = `<div class="wl-tag-editor-section"><h3>当前类别</h3><div id="tag-current" class="wl-tag-chips"></div></div><input id="tag-edit-search" class="wl-dialog-input" type="search" maxlength="500" placeholder="按名称搜索或添加新类别" aria-label="按名称搜索或添加新类别" /><div class="wl-tag-editor-section"><h3>我的其他类别</h3><div id="tag-edit-options" class="wl-tag-chips"></div><button type="button" id="tag-create" class="wl-tag-chip wl-tag-create-choice hidden"></button></div>`;
+    body.parentElement!.insertAdjacentHTML("beforeend", `<footer class="wl-dialog-footer"><button type="button" id="tag-save" class="wl-dialog-button is-primary">完成</button></footer>`);
     const get = (id: string) => body.querySelector(`#${id}`) as HTMLElement;
     const message = () => dialog!.querySelector("#tag-dialog-message") as HTMLElement;
     const sync = () => {
@@ -123,7 +129,7 @@ export const mountWishlistTagControls = (root: ParentNode, payload: ReportPayloa
     };
     get("tag-create").addEventListener("click", addName);
     get("tag-edit-search").addEventListener("keydown", (event) => { if ((event as KeyboardEvent).key === "Enter" && !(event as KeyboardEvent).isComposing) { event.preventDefault(); addName(); } });
-    get("tag-save").addEventListener("click", async () => {
+    dialog!.querySelector("#tag-save")!.addEventListener("click", async () => {
       if (busy) return;
       if (picked.size + created.length > 16) { message().textContent = "每款游戏最多 16 个标签"; return; }
       setBusy(true);
@@ -156,7 +162,7 @@ export const mountWishlistTagControls = (root: ParentNode, payload: ReportPayloa
   find("tags-manage").addEventListener("click", () => {
     if (!payload.tags?.editable || busy) return;
     const body = open("管理标签");
-    body.innerHTML = names().map((tag) => `<form class="wl-tag-rename" data-tag-rename="${tag.id}"><input class="wl-tag-input" aria-label="标签名称" maxlength="500" value="${tagEscape(tag.name)}" /><button type="submit" class="wl-tag-action">重命名</button></form>`).join("") || `<p class="wl-tags-message">先在游戏的编辑标签中创建标签</p>`;
+    body.innerHTML = names().map((tag) => `<form class="wl-tag-rename" data-tag-rename="${tag.id}"><input class="wl-dialog-input" aria-label="标签名称" maxlength="500" value="${tagEscape(tag.name)}" /><button type="submit" class="wl-dialog-button">重命名</button></form>`).join("") || `<p class="wl-tags-message">先在游戏的编辑标签中创建标签</p>`;
     body.addEventListener("submit", async (event) => {
       event.preventDefault();
       const form = event.target as HTMLFormElement;

@@ -10,6 +10,11 @@ export const noteRequest = () => {
   requestHook?.();
 };
 
+export const logWishlist = (event: string, data?: object) => {
+  const pageConsole = typeof unsafeWindow === "undefined" ? console : unsafeWindow.console;
+  pageConsole.info(`[steam-wishlist-prices] ${event}`, data ?? {});
+};
+
 export const createRequestMeter = (onChange: (done: number, total: number) => void) => {
   let done = 0;
   let total = 0;

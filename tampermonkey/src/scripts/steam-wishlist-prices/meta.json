@@ -1,18 +1,14 @@
 {
   "name": "Steam 愿望单区域比价",
   "namespace": "http://tampermonkey.net/",
-  "version": "2026.11.11.102",
-  "updatedAt": "2026-11-11T11:31:33+08:00",
+  "version": "2026.12.02.120",
+  "updatedAt": "2026-12-02T19:16:10+08:00",
   "description": "对比 Steam 愿望单各区现价，显示 ITAD Steam 本区历史最低价",
   "author": "kuusei",
   "icon": "https://store.steampowered.com/favicon.ico",
   "license": "MIT",
   "match": [
-    "https://store.steampowered.com/wishlist*",
-    "https://steamcommunity.com/my/wishlist*",
-    "https://steamcommunity.com/*/wishlist*",
-    "https://steamcommunity.com/id/*/wishlist*",
-    "https://steamcommunity.com/profiles/*/wishlist*"
+    "https://store.steampowered.com/wishlist*"
   ],
   "grant": [
     "GM_xmlhttpRequest",
@@ -22,9 +18,6 @@
     "unsafeWindow"
   ],
   "connect": [
-    "api.steampowered.com",
-    "store.steampowered.com",
-    "steamcommunity.com",
     "open.er-api.com",
     "api.isthereanydeal.com",
     "shared.akamai.steamstatic.com"

@@ -1,7 +1,8 @@
-import { requestJson } from "@/shared";
+import { request } from "@/shared";
 
 import { cacheGet, cacheSet, fxCacheKey, FX_TTL_MS } from "../cache/cache";
-import { noteRequest } from "../requests/request-meter";
+import { logWishlist, noteRequest } from "../requests/request-meter";
+import { queueApiRequest } from "../requests/request-queue";
 
 export type UsdRates = {
   fetchedAt: string;
@@ -15,9 +16,19 @@ export const loadUsdRates = async () => {
   if (cached) {
     return cached;
   }
-  noteRequest();
-  const data = await requestJson<{ result?: string; rates?: Record<string, number> }>({
-    url: FX_URL,
+  const data = await queueApiRequest(FX_URL, async () => {
+    noteRequest();
+    logWishlist("汇率请求", { method: "GET /v6/latest/USD" });
+    try {
+      const response = await request({ url: FX_URL });
+      if (response.status < 200 || response.status >= 300) throw new Error(`HTTP ${response.status}`);
+      const data = JSON.parse(response.responseText) as { result?: string; rates?: Record<string, number> };
+      logWishlist("汇率响应数据", { http: response.status, currencies: Object.keys(data.rates ?? {}).length, usdToCny: data.rates?.CNY });
+      return data;
+    } catch {
+      logWishlist("汇率请求失败");
+      throw new Error("汇率请求失败");
+    }
   });
   if (data.result !== "success" || !data.rates?.CNY) {
     throw new Error("FX response missing CNY rate");

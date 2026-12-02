@@ -1,5 +1,6 @@
 import { COUNTRIES, type CountryColumn } from "../config";
 import { loadItadApiKey, syncItadHome } from "../pricing/itad-prices";
+import { dialogHeader } from "./dialog";
 
 const SETUP_KEY = "wishlist-setup-v1";
 const SETUP_VERSION = 1;
@@ -110,8 +111,6 @@ export const draftRegionSetup = (saved?: RegionSetup | null): SetupDraft =>
     shown: DEFAULT_COMPARE.filter((code) => codes.includes(code)),
   });
 
-const closeIcon = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>`;
-
 export const renderSetupShell = (initial?: RegionSetup | null) => {
   const setup = draftRegionSetup(initial);
   const homeItems = COUNTRIES.map((country) => {
@@ -124,11 +123,7 @@ export const renderSetupShell = (initial?: RegionSetup | null) => {
     return `<label class="wl-setup-chip"><input type="checkbox" data-compare="${country.code}" ${on ? "checked" : ""} ${locked ? "disabled" : ""} /><span class="wl-setup-chip-text">${escapeHtml(country.label)}</span><span class="wl-setup-check" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6l2.5 2.5 4.5-5" /></svg></span></label>`;
   }).join("");
   return `
-<div class="wl-setup">
-  <div class="wl-setup-header">
-    <h1 class="wl-setup-title">选择比价区域</h1>
-    <button type="button" id="setup-close" class="wl-setup-close" aria-label="关闭">${closeIcon}</button>
-  </div>
+  ${dialogHeader("setup-title", "选择比价区域")}
   <section class="wl-setup-section">
     <div class="wl-setup-section-head">
       <h2 class="wl-setup-label">当前账户区域</h2>
@@ -145,20 +140,16 @@ export const renderSetupShell = (initial?: RegionSetup | null) => {
   <section class="wl-setup-section wl-setup-prefs">
     <div class="wl-setup-field">
       <label for="setup-itad-key" class="wl-setup-label">历史低价数据 Key</label>
-      <input id="setup-itad-key" type="password" autocomplete="off" spellcheck="false" class="wl-setup-input" />
+      <input id="setup-itad-key" type="password" autocomplete="off" spellcheck="false" class="wl-dialog-input" />
       <p class="wl-setup-desc">在 <a href="https://isthereanydeal.com/apps/" target="_blank" rel="noreferrer" class="wl-setup-link">ITAD 注册应用</a>后复制。留空则不查询史低</p>
     </div>
     <label class="wl-setup-switch-row">
-      <div class="wl-setup-switch-copy">
-        <span class="wl-setup-label">愿望单标签</span>
-        <p class="wl-setup-desc">开启后读取 Steam 标签，可筛选和编辑。</p>
-      </div>
+      <span class="wl-setup-label">愿望单标签</span>
       <input id="setup-tags" type="checkbox" ${setup.tagsEnabled ? "checked" : ""} class="wl-setup-switch-input" />
       <span class="wl-setup-switch" aria-hidden="true"></span>
     </label>
   </section>
-  <button type="button" id="setup-start" class="wl-setup-go">开始比价</button>
-</div>`;
+  <footer class="wl-dialog-footer"><button type="button" id="setup-start" class="wl-dialog-button is-primary w-full">开始比价</button></footer>`;
 };
 
 export const mountSetup = (root: ParentNode, initial: RegionSetup | null | undefined, onStart: (setup: SetupDraft) => void, wishlistCount = 0) => {
@@ -182,8 +173,6 @@ export const mountSetup = (root: ParentNode, initial: RegionSetup | null | undef
     hint.classList?.toggle("is-over", over);
     const start = el("setup-start") as HTMLButtonElement;
     start.disabled = over;
-    start.style.opacity = over ? "0.5" : "";
-    start.style.cursor = over ? "not-allowed" : "";
   };
   el("setup-home-list").addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement;
