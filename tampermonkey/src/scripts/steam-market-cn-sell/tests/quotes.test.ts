@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { loadChinaOrderBook, loadCurrencyPerCny } from "../quotes";
+import { loadChinaLowest, loadCurrencyPerCny } from "../quotes";
 
 function mockRequests(t: TestContext) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "GM_xmlhttpRequest");
@@ -72,84 +72,42 @@ test("shares MarketDB requests, caches for one hour, rejects invalid responses a
   assert.equal(await retry, 7.699);
 });
 
-// The authenticated batch page exposes these arrays even when the classic listing page is gone.
-const batchPage = (names: string[], ids: string[], appid = 753) => `<script>
-var g_unAppId = ${appid};
-var g_rgItemNameIds = ${JSON.stringify(ids)};
-var g_rgMarketHashNames = ${JSON.stringify(names)};
-</script>`;
-const book = {
-  success: 1, price_prefix: "¥",
-  buy_order_table: [{ price: "¥ 1.35", quantity: "1" }],
-  sell_order_table: [
-    { price: "¥ 1.62", quantity: "3" }, { price: "¥ 1.63", quantity: "3" },
-    { price: "¥ 1.65", quantity: "6" }, { price: "¥ 1.67", quantity: "4" },
-    { price: "¥ 1.68", quantity: "13" }, { price: "¥ 1.69 或更高", quantity: "245" },
-  ],
-};
-
-test("resolves exact IDs through the authenticated batch page and requests only CNY histogram data", async (t) => {
+test("queries only the Steam CNY lowest price using the item name", async (t) => {
   const { requests, respond } = mockRequests(t);
-  const item = { appid: 753, contextid: "6", marketHashName: "2439760-happy shuyu" };
-  const pending = Promise.all([loadChinaOrderBook(item), loadChinaOrderBook(item)]);
-  assert.equal(requests.length, 1);
-  const url = new URL(requests[0].url);
-  assert.equal(url.pathname, "/market/multisell");
-  assert.equal(url.searchParams.get("items[]"), item.marketHashName);
-  assert.equal(url.searchParams.get("appid"), "753");
-  assert.equal(url.searchParams.get("contextid"), "6");
-  assert.equal(requests[0].anonymous, false);
-  assert.equal(requests[0].cookie, undefined);
-  respond(batchPage(["other item", item.marketHashName], ["1", "176402444"]));
-  await new Promise(setImmediate);
-  assert.equal(requests.length, 3);
-  for (const request of requests.slice(1)) {
-    const histogram = new URL(request.url);
-    assert.equal(histogram.pathname, "/market/itemordershistogram");
-    assert.equal(histogram.searchParams.get("item_nameid"), "176402444");
-    assert.equal(histogram.searchParams.get("currency"), "23");
-    assert.equal(histogram.searchParams.get("country"), "CN");
-    assert.equal(request.anonymous, true);
-    respond(book, 200, request);
-  }
-  const results = await pending;
-  assert.deepEqual(results[0], results[1]);
-  assert.equal(results[0].sell.length, 5);
-  assert.deepEqual(results[0].sell[0], { price: 162, quantity: 3 });
+  const item = { appid: 730, marketHashName: 'Test & "quote" [case];' };
 
-  const cached = loadChinaOrderBook(item);
-  await new Promise(setImmediate);
-  assert.equal(new URL(requests[3].url).pathname, "/market/itemordershistogram");
-  respond(book);
-  await cached;
-  const direct = loadChinaOrderBook({ appid: 753, marketHashName: item.marketHashName, itemNameId: "176402444" });
-  assert.equal(new URL(requests[4].url).pathname, "/market/itemordershistogram");
-  respond({ ...book, price_prefix: "₹" });
-  await assert.rejects(direct, /有效的国区盘口/);
+  const pending = loadChinaLowest(item);
+  assert.equal(requests.length, 1);
+  const request = requests[0];
+  const url = new URL(request.url);
+  assert.equal(request.anonymous, true);
+  assert.equal(url.origin, "https://steamcommunity.com");
+  assert.equal(url.pathname, "/market/priceoverview/");
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    appid: "730", country: "CN", currency: "23", market_hash_name: item.marketHashName,
+  });
+  respond({ success: true, lowest_price: "¥ 3.38", median_price: "¥ 3.37", volume: "35,853" });
+  assert.equal(await pending, 338);
+  assert.equal(requests.length, 1);
 });
 
-test("rejects missing or mismatched batch identity and retries instead of caching a failure", async (t) => {
-  const { requests, respond } = mockRequests(t);
-  const item = { appid: 730, contextid: "2", marketHashName: 'Test & "quote" [case];' };
-  const invalid = [
-    "<html>Sign in</html>",
-    batchPage([item.marketHashName], ["100"], 753),
-    batchPage(["another item"], ["100"], 730),
-    batchPage([item.marketHashName], ["bad-id"], 730),
-  ];
-  for (const html of invalid) {
-    const failure = assert.rejects(loadChinaOrderBook(item), /未提供/);
-    respond(html);
-    await failure;
-  }
-  assert.equal(requests.length, invalid.length);
-  const limited = assert.rejects(loadChinaOrderBook(item), /频繁/);
+test("rejects unavailable and non-CNY quotes and allows retry", async (t) => {
+  const { respond } = mockRequests(t);
+  const item = { appid: 730, marketHashName: "Fever Case" };
+
+  const empty = assert.rejects(loadChinaLowest(item), /暂无在售报价/);
+  respond({ success: true });
+  await empty;
+
+  const wrongCurrency = assert.rejects(loadChinaLowest(item), /有效的人民币报价/);
+  respond({ success: true, lowest_price: "₹ 47" });
+  await wrongCurrency;
+
+  const limited = assert.rejects(loadChinaLowest(item), /频繁/);
   respond({}, 429);
   await limited;
-  const retry = loadChinaOrderBook(item);
-  respond(batchPage([item.marketHashName], ["100"], 730));
-  await new Promise(setImmediate);
-  assert.equal(new URL(requests[requests.length - 1].url).searchParams.get("item_nameid"), "100");
-  respond({ ...book, buy_order_table: [], sell_order_table: [] });
-  assert.deepEqual(await retry, { buy: [], sell: [] });
+
+  const retry = loadChinaLowest(item);
+  respond({ success: true, lowest_price: "￥ 3.38" });
+  assert.equal(await retry, 338);
 });

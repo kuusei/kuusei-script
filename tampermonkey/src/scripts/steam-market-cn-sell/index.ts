@@ -1,5 +1,5 @@
 import { findReceivePrice, parseCnyAmount } from "./price";
-import { loadChinaLowest, loadChinaOrderBook, loadCurrencyPerCny, type ItemKey } from "./quotes";
+import { loadChinaLowest, loadCurrencyPerCny, type ItemKey } from "./quotes";
 import { enableReactDecimals, preserveReactSellPrice, reactBuyerTotal, reactFeeRule, reactSales, readReactSale, setReactReceive, type MarketItem, type Wallet } from "./react-dialog";
 
 type SteamPage = {
@@ -48,42 +48,16 @@ function readPage() {
 
 function readItemKey(item: MarketItem) {
   const appid = Number(item.appid);
-  const contextid = String(item.contextid ?? "");
   const marketHashName = item.description
     && (readPage().GetMarketHashName?.(item.description) ?? item.description.market_hash_name);
   if (!Number.isSafeInteger(appid) || appid <= 0 || !marketHashName) {
     throw new Error("未读取到物品，请重新打开出售窗口。");
   }
-  return { appid, contextid, marketHashName };
+  return { appid, marketHashName };
 }
 
 function formatCny(cents: number) {
   return `¥ ${(cents / 100).toFixed(2)}`;
-}
-
-function createOrderTable(title: string, levels: Awaited<ReturnType<typeof loadChinaOrderBook>>["buy"]) {
-  const table = document.createElement("table");
-  table.className = "market_commodity_orders_table";
-  table.createCaption().textContent = title;
-  const header = table.createTHead().insertRow();
-  for (const name of ["价格", "数量"]) {
-    const cell = document.createElement("th");
-    cell.scope = "col";
-    cell.textContent = name;
-    header.append(cell);
-  }
-  const body = table.createTBody();
-  for (const { price, quantity } of levels) {
-    const row = body.insertRow();
-    row.insertCell().textContent = formatCny(price);
-    row.insertCell().textContent = quantity.toLocaleString("zh-CN");
-  }
-  if (!levels.length) {
-    const cell = body.insertRow().insertCell();
-    cell.colSpan = 2;
-    cell.textContent = "暂无挂单";
-  }
-  return table;
 }
 
 function createButton(text: string, modern = false) {
@@ -159,16 +133,7 @@ function mountPricing<Item>(row: HTMLDivElement, source: PricingSource<Item>) {
   error.setAttribute("role", "alert");
   error.style.color = "#ff8585";
   const quoteError = error.cloneNode() as HTMLDivElement;
-  const orderStatus = document.createElement("div");
-  orderStatus.setAttribute("role", "status");
-  const orderSpinner = document.createElement("span");
-  orderSpinner.className = "kuusei-market-order-loading";
-  orderSpinner.setAttribute("role", "img");
-  orderSpinner.setAttribute("aria-label", "正在查询国区买卖价");
-  const retryOrders = makeButton("重试盘口").button;
-  const tables = document.createElement("div");
-  tables.className = "market_commodity_orders_table_container";
-  row.append(group, quoteError, error, tables, orderStatus, retryOrders);
+  row.append(group, quoteError, error);
 
   let activeItem: Item | undefined;
   let lowest: number | undefined;
@@ -214,28 +179,6 @@ function mountPricing<Item>(row: HTMLDivElement, source: PricingSource<Item>) {
     render();
   };
 
-  const loadOrderBook = async (item: Item) => {
-    const token = session;
-    retryOrders.hidden = true;
-    orderStatus.replaceChildren(orderSpinner);
-    try {
-      const { buy, sell } = await loadChinaOrderBook(getItemKey(item));
-      if (!isCurrent(item, token)) return;
-      tables.replaceChildren(createOrderTable("国区在售", sell), createOrderTable("国区求购", buy));
-      tables.hidden = false;
-      orderStatus.textContent = "";
-      lowest = sell[0]?.price;
-      quoteState = "ready";
-      quoteError.textContent = "";
-      render();
-    } catch (failure) {
-      if (!isCurrent(item, token)) return;
-      orderStatus.textContent = failure instanceof Error ? failure.message : "国区盘口查询失败。";
-      retryOrders.hidden = false;
-      if (lowest === undefined && quoteState !== "loading") void loadQuote(item);
-    }
-  };
-
   const sync = () => {
     const item = isVisible() ? getItem() : undefined;
     if (item === activeItem) return;
@@ -247,12 +190,8 @@ function mountPricing<Item>(row: HTMLDivElement, source: PricingSource<Item>) {
     quoteState = "idle";
     error.textContent = "";
     quoteError.textContent = "";
-    tables.hidden = true;
-    tables.replaceChildren();
-    orderStatus.textContent = "";
-    retryOrders.hidden = true;
-    render();
-    if (item) void loadOrderBook(item);
+    if (item) void loadQuote(item);
+    else render();
   };
 
   const observer = new MutationObserver(() => { sync(); render(); });
@@ -265,9 +204,6 @@ function mountPricing<Item>(row: HTMLDivElement, source: PricingSource<Item>) {
   sync();
   retry.addEventListener("click", () => {
     if (activeItem && quoteState === "error" && canFill()) void loadQuote(activeItem);
-  });
-  retryOrders.addEventListener("click", () => {
-    if (activeItem && !retryOrders.hidden && canFill()) void loadOrderBook(activeItem);
   });
 
   const fill = async (target: number) => {
@@ -415,7 +351,7 @@ function mountMultiSell() {
       const buyer = nativeRow.querySelector<HTMLInputElement>("input.market_multi_price_paid");
       if (!marketHashName || !receive || !buyer) continue;
 
-      const item = { appid, marketHashName, itemNameId };
+      const item = { appid, marketHashName };
       const helperRow = document.createElement("tr");
       helperRow.className = "kuusei-market-multi-pricing";
       const cell = helperRow.insertCell();
@@ -468,39 +404,13 @@ if (window.top === window || isInventoryFrame(new URL(location.href))) {
     ${DIALOG}:has(#${ROW}) :is(#kuusei-market-cn-sell, #kuusei-market-inr-prices) { display: none; }
     .${ROW},
     ${DIALOG}:has(#${ROW}) #market_sell_dialog_input_boxes { font-size: 12px; line-height: 1.35; }
-    .${ROW} :is(.market_commodity_orders_table, caption, th, .btn_small, .btn_small > span) {
+    .${ROW} :is(.btn_small, .btn_small > span) {
       font-size: inherit;
     }
     @media (pointer: fine) {
       .${ROW} input,
       ${DIALOG}:has(#${ROW}) #market_sell_dialog_input_boxes input { font-size: inherit; }
     }
-    .${ROW} [hidden] { display: none; }
-    .${ROW} .kuusei-market-order-loading {
-      display: block;
-      width: 12px;
-      height: 12px;
-      box-sizing: border-box;
-      margin: 8px auto 0;
-      border: 1px solid #3b4c5c;
-      border-top-color: currentColor;
-      border-radius: 50%;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      .${ROW} .kuusei-market-order-loading { animation: kuusei-market-order-spin 0.8s linear infinite; }
-    }
-    @keyframes kuusei-market-order-spin { to { transform: rotate(360deg); } }
-    .${ROW} .market_commodity_orders_table_container:not([hidden]) {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-      margin-top: 8px;
-    }
-    .${ROW} .market_commodity_orders_table { width: 100%; margin: 0; text-align: center; }
-    .${ROW} .market_commodity_orders_table :is(th, td) { min-width: 0; padding: 2px 4px; }
-    .${ROW} .market_commodity_orders_table td { font-size: 11px; }
-    .${ROW} .market_commodity_orders_table tbody tr:nth-child(odd) { background: #1b2939; }
-    .${ROW} .market_commodity_orders_table tbody tr:nth-child(even) { background: transparent; }
     .kuusei-market-react-pricing { width: 100%; color: #acb2b8; }
     .kuusei-market-react-button {
       display: inline-flex; align-items: center; justify-content: center; min-height: 28px;
@@ -516,7 +426,6 @@ if (window.top === window || isInventoryFrame(new URL(location.href))) {
     .kuusei-market-react-pricing input { color: #dfe3e6; background: #1c2025; border: 1px solid #3b424c; padding: 5px; }
     .market_multi_table .kuusei-market-multi-pricing > td { height: auto; padding: 5px 8px; }
     .kuusei-market-multi-pricing summary { cursor: pointer; }
-    .kuusei-market-multi-pricing .market_commodity_orders_table td { height: auto; background: transparent; }
   `;
   document.head.append(style);
   if (/^\/market\/multisell\/?$/.test(location.pathname)) {
