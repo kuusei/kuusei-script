@@ -65,4 +65,6 @@ README 内容会直接展示在脚本列表页，不写开发过程和测试记�
 - `<script-name>.user.js`：可安装的油猴脚本。
 - `<script-name>.meta.js`：用于更新检查的脚本元信息。
 - `index.html`：包含所有脚本说明和安装入口的列表页。
+- `games/index.html`：Steam 和 Humble Bundle 游戏插件聚合页。
 
+聚合页在 [games/page.ts](src/build/games/page.ts) 的 `plugins` 中选择脚本并配置分类、插图和简短介绍。脚本名称和版本取自对应的 `meta.json`，卡片链接到完整说明和安装文件。

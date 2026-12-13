@@ -3,7 +3,7 @@ import path from "node:path";
 
 import type { ScriptEntry } from "../shared/types/script-entry";
 
-function escapeHtml(value: string) {
+export function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -122,7 +122,7 @@ export async function writeIndexPage(
   <body>
     <main>
       <h1>${pageTitle}</h1>
-      <p class="lead"><a href="${repositoryUrl}" target="_blank" rel="noopener noreferrer">查看仓库：kuusei/kuusei-script</a></p>
+      <p class="lead"><a href="./games/index.html">游戏插件</a>　<a href="${repositoryUrl}" target="_blank" rel="noopener noreferrer">查看仓库：kuusei/kuusei-script</a></p>
       <section class="grid">${items}
       </section>
     </main>

@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { UserscriptMeta } from "./src/shared";
+import { writeGamesPage } from "./src/build/games/page";
 import { writeIndexPage } from "./src/build/write-index-page";
 import type { ScriptEntry } from "./src/shared/types/script-entry";
 
@@ -215,6 +216,7 @@ async function run() {
 
   await Promise.all(scripts.map(buildScript));
   await writeIndexPage(distDir, scripts, pagesBaseUrl);
+  await writeGamesPage(distDir, scripts);
   console.log(
     `[build:index] index -> ${path.relative(__dirname, path.join(distDir, "index.html"))}`,
   );
