@@ -12,7 +12,11 @@ export function escapeHtml(value: string) {
     .replace(/'/g, "&#39;");
 }
 
-function formatUpdatedAt(value?: string) {
+export function newestFirst(left: ScriptEntry, right: ScriptEntry) {
+  return (Date.parse(right.meta.updatedAt ?? "") || 0) - (Date.parse(left.meta.updatedAt ?? "") || 0);
+}
+
+export function formatUpdatedAt(value?: string) {
   if (!value) {
     return "未设置";
   }
@@ -23,6 +27,7 @@ function formatUpdatedAt(value?: string) {
   }
 
   return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -59,11 +64,7 @@ export async function writeIndexPage(
   const repositoryUrl = "https://github.com/kuusei/kuusei-script";
   const items = scripts
     .slice()
-    .sort((left, right) => {
-      const leftTime = left.meta.updatedAt ? Date.parse(left.meta.updatedAt) : 0;
-      const rightTime = right.meta.updatedAt ? Date.parse(right.meta.updatedAt) : 0;
-      return rightTime - leftTime;
-    })
+    .sort(newestFirst)
     .map((script) => {
       const title = escapeHtml(script.meta.name);
       const description = escapeHtml(script.meta.description);
@@ -122,7 +123,7 @@ export async function writeIndexPage(
   <body>
     <main>
       <h1>${pageTitle}</h1>
-      <p class="lead"><a href="./games/index.html">游戏插件</a>　<a href="${repositoryUrl}" target="_blank" rel="noopener noreferrer">查看仓库：kuusei/kuusei-script</a></p>
+      <p class="lead"><a href="./games/index.html">油猴插件</a>　<a href="${repositoryUrl}" target="_blank" rel="noopener noreferrer">查看仓库：kuusei/kuusei-script</a></p>
       <section class="grid">${items}
       </section>
     </main>

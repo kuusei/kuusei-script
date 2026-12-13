@@ -1,5 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
   <defs>
+    <!-- kuusei的插件仓库 -->
+    <g id="wordmark" fill="currentColor">
+      <path d="M0 1h4v7h2V6h2V4h4v3h-2v2H8v2h2v2h2v2H8v-2H6v-2H4v4H0z"/>
+      <path id="letter-u" d="M14 5h4v7h4V5h4v10h-4v-1h-2v1h-4v-2h-2z"/>
+      <use href="#letter-u" x="14"/>
+      <path d="M44 5h8v2h-7v2h6v1h2v3h-2v2h-9v-2h7v-2h-5v-1h-2V7h2z"/>
+      <path fill-rule="evenodd" d="M57 5h8v2h2v4h-8v2h7v2h-9v-2h-2V7h2zM59 7v2h4V7z"/>
+      <path d="M69 1h4v3h-4zM69 5h4v10h-4z"/>
+      <path transform="translate(78)" fill-rule="evenodd" d="M2 0h3v2H4v1h3v12H0V3h2zM2 5v3h3V5zM2 10v3h3v-3z M10 0h2v2h4v12h-1v2h-4v-2h3V4h-3v2H9v1H7V5h1V3h1V1h1z M9 8h2v2h2v2h-3v-2H9z"/>
+      <path transform="translate(96)" d="M2 0h2v3h2v2H4v3h2v2H4v6H1v-2h1v-3H0V9h2V5H0V3h2z M7 1h5V0h4v2h-4v2h4v2h-4v7h-2V6H6V4h4V3H7z M6 8h1V7h2v2H8v1h1v2H8v2h6v-2h-1v-2h1V9h-1V7h3v9H6z"/>
+      <path transform="translate(114)" d="M4 0h2v3H5v2H4v11H2V8H0V6h1V4h1V2h2z M10 0h2v4h4v2h-4v3h4v2h-4v5h-2v-5H5V9h5V6H8v2H5V6h1V4h1V1h2v3h1z"/>
+      <path transform="translate(132)" d="M7 0h2v1h2v2h2v1h3v2h-4V5h-2V3H8V2H7v1H6v2H4v1H0V4h3V3h2V1h2z M3 6h10v5h-1v1H8v-2h3V8H5v6h8v-2h2v3h-1v1H4v-1H3z"/>
+      <path transform="translate(150)" d="M8 0h3v2h5v2H4v8H3v3H2v1H0v-3h1v-3h1V2h6z M8 4h2v1h6v2H9v1H8v1h2V8h2v1h3v2h-3v1h4v2h-4v2h-2v-2H4v-2h6v-1H5V9h1V8h1V7H5V5h3z"/>
+    </g>
     <g id="spark" fill="#fff">
       <path d="M-1-4h2v3h3v2H1v3h-2V1h-3v-2h3z"/>
     </g>

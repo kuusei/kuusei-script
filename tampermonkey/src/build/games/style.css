@@ -27,8 +27,9 @@ nav, nav a, .toolbar, h1, footer, .install, .filters:not([hidden]) {
 nav { height: 70px; gap: 26px; }
 nav a { gap: 4px; min-height: 40px; color: var(--text); font-weight: 600; font-size: 14px; }
 nav a:hover, h2 a:hover { color: var(--accent); }
-.brand { gap: 10px; margin-right: auto; color: var(--ink); font-size: 23px; letter-spacing: -.9px; font-weight: 800; }
-.brand svg { width: 34px; }
+.brand { gap: 10px; margin-right: auto; color: var(--ink); }
+.brand svg:first-child { width: 34px; flex: none; }
+.wordmark { width: 249px; min-width: 0; }
 a:not(.brand) svg {
   width: 16px;
   height: 16px;
@@ -114,7 +115,9 @@ p {
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-footer { color: var(--muted); font: 13px/1.4 ui-monospace, Consolas, monospace; }
+footer { gap: 6px; }
+.release { display: grid; gap: 2px; color: var(--text); font: 13px/1.4 ui-monospace, Consolas, monospace; }
+time { font: 12px/1.5 system-ui, "Microsoft YaHei", sans-serif; font-variant-numeric: tabular-nums; }
 .install {
   position: relative;
   gap: 6px;
@@ -149,8 +152,10 @@ footer { color: var(--muted); font: 13px/1.4 ui-monospace, Consolas, monospace; 
 @media (max-width: 639px) {
   .gallery { grid-template-columns: minmax(0, 1fr); }
   nav { height: 60px; gap: 16px; }
-  .brand { font-size: 20px; gap: 7px; }
-  .brand svg { width: 28px; }
+  .brand { min-width: 0; gap: 7px; }
+  .brand svg:first-child { width: 26px; }
+  .wordmark { width: 207.5px; }
+  nav a:not(.brand) { flex: none; }
   main { padding-top: 24px; }
   h1 { font-size: 26px; }
   .toolbar { gap: 12px; margin-bottom: 16px; }
@@ -159,4 +164,9 @@ footer { color: var(--muted); font: 13px/1.4 ui-monospace, Consolas, monospace; 
   button span:last-child { display: inline; }
   .filters { gap: 2px; width: 100%; justify-content: space-between; }
   .cover { max-height: 205px; }
+}
+@media (max-width: 450px) {
+  nav { gap: 10px; }
+  nav a { font-size: 12px; }
+  nav a:not(.brand) svg { display: none; }
 }

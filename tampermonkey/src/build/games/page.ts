@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ScriptEntry } from "../../shared/types/script-entry";
-import { escapeHtml } from "../write-index-page";
+import { escapeHtml, formatUpdatedAt, newestFirst } from "../write-index-page";
 
 const categories = [
   ["Steam 商店", "商店"],
@@ -16,6 +16,8 @@ type Plugin = {
   height: number;
   description: string;
 };
+
+const brand = "kuusei的插件仓库";
 
 const plugins: Plugin[] = [
   {
@@ -69,13 +71,17 @@ function cover({ art, height }: Plugin) {
 function renderCard(plugin: Plugin, script: ScriptEntry) {
   const { id, description, group } = plugin;
   const name = escapeHtml(script.meta.name);
+  const updatedAt = script.meta.updatedAt;
+  const updated = updatedAt
+    ? `<time datetime="${escapeHtml(updatedAt)}">更新于 ${escapeHtml(formatUpdatedAt(updatedAt))}</time>`
+    : "";
   return `<article data-group="${group.map(g => categories.findIndex(([name]) => name === g)).join(" ")}">
     ${cover(plugin)}
     <div class="content">
       <h2><a href="../index.html#${id}">${name}${arrow}</a></h2>
       <p>${escapeHtml(description)}</p>
       <footer>
-        <span>v${escapeHtml(script.meta.version)}</span>
+        <div class="release"><span>v${escapeHtml(script.meta.version)}</span>${updated}</div>
         <a class="install" href="../${id}.user.js" aria-label="安装${name}">${download}安装</a>
       </footer>
     </div>
@@ -89,8 +95,10 @@ export async function writeGamesPage(distDir: string, scripts: ScriptEntry[]) {
   const items = plugins.map(plugin => {
     const script = scripts.find(s => s.name === plugin.id);
     if (!script) throw new Error("Missing game userscript: " + plugin.id);
-    return renderCard(plugin, script);
-  });
+    return { plugin, script };
+  })
+    .sort((a, b) => newestFirst(a.script, b.script))
+    .map(({ plugin, script }) => renderCard(plugin, script));
   const filters = [["全部", "全部"], ...categories].map(([name, short], i) =>
     `<button type="button" data-filter="${i - 1}" aria-pressed="${i === 0}" aria-label="${name}"><span>${name}</span><span>${short}</span></button>`,
   );
@@ -99,30 +107,30 @@ export async function writeGamesPage(distDir: string, scripts: ScriptEntry[]) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>游戏插件 · Kuusei</title>
-  <meta name="description" content="浏览和安装 Kuusei 的 Steam 与 Humble Bundle 游戏插件。">
+  <title>油猴插件 · ${brand}</title>
+  <meta name="description" content="浏览和安装 Kuusei 的 Steam 与 Humble Bundle 油猴插件。">
   <style>${css}</style>
 </head>
 <body>
   ${art}
   <header>
     <nav aria-label="站点导航">
-      <a class="brand" href="../index.html">
+      <a class="brand" href="../index.html" aria-label="${brand}">
         <svg viewBox="0 0 36 30" aria-hidden="true" shape-rendering="crispEdges">
           <path fill="#6c4af2" d="M5 3h26v3h3v7h2v12h-3v3h-6v-3h-3v-3H12v3H9v3H3v-3H0V13h2V6h3z"/>
           <path fill="#fff" d="M8 8h4v4h4v4h-4v4H8v-4H4v-4h4zm14 6h4v4h-4zm5-5h4v4h-4z"/>
-        </svg>Kuusei
+        </svg>
+        <svg class="wordmark" viewBox="0 0 166 16" shape-rendering="crispEdges" aria-hidden="true"><use href="#wordmark"/></svg>
       </a>
-      <a href="../index.html">全部脚本</a>
       <a href="https://github.com/kuusei/kuusei-script" target="_blank" rel="noopener noreferrer">GitHub ${arrow}</a>
     </nav>
   </header>
   <main>
     <div class="toolbar">
-      <h1>游戏插件<span aria-live="polite">${items.length}</span></h1>
+      <h1>油猴插件<span aria-live="polite">${items.length}</span></h1>
       <div class="filters" aria-label="按用途筛选" role="group" hidden>${filters.join("")}</div>
     </div>
-    <section aria-label="游戏插件" class="gallery">${items.join("\n")}</section>
+    <section aria-label="油猴插件" class="gallery">${items.join("\n")}</section>
   </main>
   <script>${client}</script>
 </body>
