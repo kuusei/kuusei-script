@@ -1,39 +1,14 @@
 /// <reference lib="dom.iterable" />
+import { indexGames, normalize, type BundlePage, type GameInfo } from "./game-index";
 import { flagFont } from "./flag-font";
-
-type Game = {
-  key?: string;
-  title: string;
-  steamAppId?: number;
-  tpkdSkus: string[];
-  deliveryMethods?: string[];
-};
-
-type Restrictions = {
-  exclusiveCountries?: unknown;
-  disallowedCountries?: unknown;
-};
-
-type Group = {
-  bundleItems?: Game[];
-  redeemableItems?: (Restrictions & { sku: string })[];
-};
-
-type BundlePage = Group & { slug: string; tiers: Group[] };
-type GameInfo = {
-  rows: ReturnType<typeof describeSku>[];
-  region: string;
-  appId?: number;
-};
 
 const names = new Intl.DisplayNames(["zh-CN"], { type: "region" });
 const country = (code: string) => names.of(code) || code;
-const normalize = (title: string) => title.trim().replace(/\s+/g, " ").toLowerCase();
 const cards = '[data-testid="bundle-item-card"]';
 const marker = "hb-sku-info";
 
 type Fiber = {
-  memoizedProps?: { bundlePage?: BundlePage };
+  memoizedProps?: { bundlePage?: BundlePage; bundleItem?: { key?: string } };
   return?: Fiber;
   alternate?: Fiber;
 };
@@ -42,12 +17,26 @@ function currentBundle(page?: BundlePage): page is BundlePage {
   return !!page && Array.isArray(page.tiers) && location.pathname.split("/").includes(page.slug);
 }
 
-// Next.js 站内导航只更新组件，初始文档中的脚本仍属于进入网站时的页面。
-function cardBundle(card: Element) {
+function cardFiber(card: Element) {
   const key = Object.keys(card).find(name => name.startsWith("__reactFiber$"));
   if (!key) return;
-  const fiber = (card as unknown as Record<string, Fiber>)[key];
-  for (let node: Fiber | undefined = fiber; node; node = node.return) {
+  const data = card as unknown as Record<string, unknown>;
+  const fiber = data[key] as Fiber;
+  const props = data[key.replace("__reactFiber$", "__reactProps$")];
+  if (props && fiber.alternate?.memoizedProps === props) return fiber.alternate;
+  return fiber;
+}
+
+function cardItemKey(card: Element) {
+  for (let node = cardFiber(card); node; node = node.return) {
+    const key = node.memoizedProps?.bundleItem?.key;
+    if (key) return key;
+  }
+}
+
+// Next.js 站内导航只更新组件，初始文档中的脚本仍属于进入网站时的页面。
+function cardBundle(card: Element) {
+  for (let node = cardFiber(card); node; node = node.return) {
     const page = node.memoizedProps?.bundlePage;
     if (currentBundle(page)) return page;
     const alternate = node.alternate?.memoizedProps?.bundlePage;
@@ -118,58 +107,6 @@ function pageData(card: Element, region: string) {
   region ||= stream.match(/"page":\{[^}]*?"country":"([A-Z]{2})"/)?.[1] || "";
   const page = live ?? readBundlePage(stream);
   if (page) return { page, region };
-}
-
-function parseCountries(value: unknown) {
-  if (value == null || value === "$undefined") return { codes: [], unknown: false };
-  if (!Array.isArray(value)) return { codes: [], unknown: true };
-  const codes = value.filter((c): c is string => typeof c === "string" && /^[A-Z]{2}$/.test(c));
-  return { codes: [...new Set(codes)], unknown: codes.length !== value.length };
-}
-
-function describeSku(sku: string, variant: Restrictions) {
-  const { codes: allow, unknown: allowUnknown } = parseCountries(variant.exclusiveCountries);
-  const { codes: deny, unknown: denyUnknown } = parseCountries(variant.disallowedCountries);
-  // 区域标记可能出现在包名之前（_rucis_hb15..._bundle_steam）或之后。
-  const tag = sku.match(/_(sea|row|ru(?:cis)?|cis|latam|mena|jp(?:krnz)?|eu|emea|emasia|asia|na|apac|cn|kr|in|ww)(?:_[a-z0-9]+)?_bundle_steam$/i)?.[1].toUpperCase();
-  const unknown = allowUnknown || denyUnknown;
-  return { sku, tag, allow, deny, unknown };
-}
-
-function indexGames({ page, region }: { page: BundlePage; region: string }) {
-  const items = new Map<string, Game>();
-  const variants = new Map<string, Restrictions>();
-  const result = new Map<string, GameInfo | null>();
-
-  // 后续档位可能只引用前面档位的名单，保留已经读取的数组。
-  for (const group of [...page.tiers, page]) {
-    for (const game of group.bundleItems || []) {
-      if (game?.title && Array.isArray(game.tpkdSkus)) items.set(game.key || game.title, game);
-    }
-    for (const variant of group.redeemableItems || []) {
-      if (!variant?.sku) continue;
-      const saved = variants.get(variant.sku) || {};
-      for (const key of ["exclusiveCountries", "disallowedCountries"] as const) {
-        if (Array.isArray(variant[key]) || !(key in saved)) saved[key] = variant[key];
-      }
-      variants.set(variant.sku, saved);
-    }
-  }
-  for (const game of items.values()) {
-    // 部分仅通过 Steam 交付的版本（如 Lacuna 豪华版）没有 _steam 后缀。
-    const steamOnly = game.deliveryMethods?.length === 1 && game.deliveryMethods[0] === "steam";
-    const skus = game.tpkdSkus.filter(sku => typeof sku === "string" && (steamOnly || /_steam$/i.test(sku)));
-    const matched = [...new Set(skus)].flatMap(sku => {
-      const variant = variants.get(sku);
-      return variant ? [describeSku(sku, variant)] : [];
-    });
-    // 只有确认页面提供了这个 Steam 版本，才能将空名单显示为未列限制。
-    if (!matched.length) continue;
-    const rows = matched.filter(row => row.unknown || row.allow.length || row.deny.length);
-    const key = normalize(game.title);
-    result.set(key, result.has(key) ? null : { rows, region, appId: game.steamAppId });
-  }
-  return result;
 }
 
 // Windows 的系统 Emoji 字体可能只显示两个字母。字体只用于旗帜，不请求外部资源。
@@ -374,17 +311,20 @@ function update() {
     index = indexGames(data);
   }
   for (const card of list) {
-    const key = normalize(card.querySelector<HTMLImageElement>("img[alt]")?.alt || "");
+    const title = normalize(card.querySelector<HTMLImageElement>("img[alt]")?.alt || "");
+    const itemKey = cardItemKey(card);
+    const info = itemKey ? index.byKey.get(itemKey) : index.byTitle.get(title);
     const anchor = card.closest("button,a") || card;
     const old = anchor.nextElementSibling;
     if (old?.classList.contains(marker)) {
-      if (old.getAttribute("data-game") === key) continue;
+      const sameItem = old.getAttribute("data-item-key") === (itemKey ?? null);
+      if (info && sameItem && old.getAttribute("data-game") === title) continue;
       old.remove();
     }
-    const info = index.get(key);
     if (!info) continue;
     const box = panel(info);
-    box.dataset.game = key;
+    box.dataset.game = title;
+    if (itemKey) box.dataset.itemKey = itemKey;
     anchor.after(box);
   }
 }
