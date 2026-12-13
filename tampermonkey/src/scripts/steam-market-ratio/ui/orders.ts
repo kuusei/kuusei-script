@@ -106,20 +106,21 @@ function updateSummary(row: HTMLTableRowElement, extras: OrderLevel[], next: Ord
   row.toggleAttribute(SUMMARY_EMPTY, remaining <= 0);
 }
 
-function findOrderTables(root: ParentNode, currency: number) {
+export function findOrderTables(root: ParentNode, currency?: number) {
   return Array.from(root.querySelectorAll("table")).filter((table) => {
     const header = Array.from(table.rows).find((row) => row.querySelector("th"));
     if (!header || originalCells(header).length !== 2) return false;
     const rows = Array.from(table.rows).filter((row) => !row.querySelector("th") && !row.hasAttribute(LEVEL));
     const prices = rows.map((row) => originalCells(row)).filter((cells) => {
       const quantity = cells[1]?.textContent ?? "";
+      const price = cells[0]?.textContent ?? "";
       return cells.length === 2
         && /^[\d,\.\s\u00a0\u202f]+$/.test(quantity)
-        && parseDisplayedPrice(cells[0]?.textContent ?? "", currency) !== null;
+        && (currency === undefined ? /\d/.test(price) : parseDisplayedPrice(price, currency) !== null);
     });
     return prices.length > 0
       && prices.length <= ORDER_DEPTH
-      && prices.every((cells) => priceTextMatchesCurrency(cells[0]?.textContent ?? "", currency));
+      && (currency === undefined || prices.every((cells) => priceTextMatchesCurrency(cells[0]?.textContent ?? "", currency)));
   });
 }
 

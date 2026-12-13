@@ -7,7 +7,7 @@ import { getExchangeRate, parseExchangeRates } from "../exchange/rates";
 import { receivedFromBuyer, totalWithFees, validPrice, validateRule, type FeeRule } from "../model/fees";
 import { compactLevels } from "../model/order-book";
 import { parseLiveBook, parseSsrSnapshot } from "../steam/snapshot";
-import { feeRuleFromWallet, type WalletInfo } from "../steam/wallet";
+import { feeRuleFromWallet, parseInventoryWallet, type WalletInfo } from "../steam/wallet";
 
 const cs2: FeeRule = {
   steamRate: 0.05,
@@ -60,6 +60,50 @@ describe("Steam market fees", () => {
         assert.equal(receivedFromBuyer(price, rule), bruteReceive(price, rule));
       }
     }
+  });
+});
+
+describe("Steam inventory wallet", () => {
+  const info = {
+    wallet_country: "IN",
+    wallet_currency: 24,
+    wallet_market_minimum: "100",
+    wallet_fee_minimum: "100",
+    wallet_currency_increment: "100",
+    wallet_fee: "1",
+    wallet_fee_percent: "0.05",
+    wallet_publisher_fee_percent_default: "0.10",
+    wallet_fee_base: "0",
+    wallet_balance: "123",
+  };
+  const html = (value: unknown) => "<script>var g_rgWalletInfo = " + JSON.stringify(value) + "; throw Error()</script>";
+
+  test("reads the INR rules without retaining account balances or executing scripts", () => {
+    const wallet = parseInventoryWallet(html(info));
+    assert.equal(wallet.wallet_currency, 24);
+    assert.equal("wallet_balance" in wallet, false);
+    const rule = feeRuleFromWallet(wallet);
+    assert.equal(rule.minimum, 100);
+    assert.equal(rule.increment, 100);
+    assert.equal(receivedFromBuyer(4900, rule), 4300);
+    assert.equal(receivedFromBuyer(4800, rule), 4200);
+  });
+
+  test("honors the wallet rates and fee minimum when the market minimum is absent", () => {
+    const wallet = parseInventoryWallet(html({
+      ...info, wallet_market_minimum: undefined, wallet_fee_minimum: "1",
+      wallet_currency_increment: "1", wallet_fee_percent: "0.03",
+    }));
+    assert.equal(feeRuleFromWallet(wallet).minimum, 1);
+    assert.equal(feeRuleFromWallet(wallet).steamRate, 0.03);
+  });
+
+  test("rejects login pages, invalid JSON, missing steps and invalid currency", () => {
+    assert.throws(() => parseInventoryWallet("<html>Login</html>"), /登录/);
+    assert.throws(() => parseInventoryWallet("var g_rgWalletInfo = {bad};"), /格式/);
+    assert.throws(() => parseInventoryWallet(html({ ...info, wallet_currency: 0 })), /币种/);
+    assert.throws(() => parseInventoryWallet(html({ ...info, wallet_currency_increment: undefined })), /步长/);
+    assert.throws(() => parseInventoryWallet(html({ ...info, wallet_currency_increment: "0" })), /步长/);
   });
 });
 

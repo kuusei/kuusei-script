@@ -1,8 +1,8 @@
 {
   "name": "Steam 挂刀比例计算器",
   "namespace": "com.kuusei.steam.market.ratio",
-  "version": "1.6.0",
-  "updatedAt": "2026-11-09T11:30:00+08:00",
+  "version": "1.6.1",
+  "updatedAt": "2026-12-13T16:34:52+08:00",
   "description": "专用于 CS2 新版市场，展示买卖前十档、堆积数量、税后人民币、挂刀比例与总金额，自动处理手续费和汇率。",
   "author": "kuusei",
   "icon": "https://steamcommunity.com/favicon.ico",

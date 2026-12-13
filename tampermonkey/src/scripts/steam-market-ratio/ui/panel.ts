@@ -5,7 +5,7 @@ import { CURRENCIES } from "../model/currencies";
 import { getExchangeRate, type ExchangeRate } from "../exchange/rates";
 import { isCs2Listing, loadMarket, type MarketSnapshot } from "../steam/market";
 import css from "./panel.css";
-import { clearOrderTables, updateOrderTables } from "./orders";
+import { clearOrderTables, findOrderTables, updateOrderTables } from "./orders";
 import { mountOrderTooltip } from "./tooltip";
 
 const PANEL_ID = "kuusei-steam-market-ratio";
@@ -54,7 +54,8 @@ export function mountPanel() {
   host.id = PANEL_ID;
   host.setAttribute("aria-label", "挂刀成本设置");
   host.innerHTML = PANEL_MARKUP;
-  document.body.appendChild(host);
+  placePanel(host, findOrderTables(document));
+  if (!host.isConnected) document.body.appendChild(host);
 
   const syncTooltip = mountOrderTooltip();
   const field = <T extends Element>(id: string) => {
@@ -109,6 +110,7 @@ export function mountPanel() {
   const render = () => {
     if (!snapshot || !isCs2Listing(location.pathname)) {
       clearOrderTables(document);
+      if (isCs2Listing(location.pathname)) placePanel(host, findOrderTables(document));
       syncTooltip();
       return;
     }
